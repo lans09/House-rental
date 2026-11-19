@@ -47,7 +47,7 @@ export function TenancyConciergeChat() {
     {
       id: 'welcome-1',
       sender: 'support',
-      text: 'Hi there! 👋 Welcome to HouseOne Support.\n\nHow can we help you today? Ask us anything about verified rentals, scheduling free inspections, or reach our compliance team directly.',
+      text: 'Hi there! 👋 Welcome to MyRentNest Support.\n\nHow can we help you today? Ask us anything about verified rentals, scheduling free inspections, or reach our compliance team directly.',
       timestamp: 'Just now',
     },
   ]);
@@ -90,9 +90,8 @@ export function TenancyConciergeChat() {
         lower.includes('₦0')
       ) {
         replyText =
-          'All inspections on HouseOne are 100% free (₦0).\n\nLandlords and agents are legally barred from demanding viewing or gate fees. If anyone asks for money before showing you a house, do not pay. Report them directly so we can intervene immediately.';
-        escalation =
-          'https://wa.me/2348030000000?text=Hello%20HouseOne%20Support,%20an%20agent%20demanded%20an%20inspection%20fee.';
+          'All inspections on MyRentNest are 100% free (₦0).\n\nLandlords and agents are legally barred from demanding viewing or gate fees. If anyone asks for money before showing you a house, do not pay. Report them directly to our Admin Desk so we can intervene immediately.';
+        escalation = '/support#report-fee-form';
       }
       // 2. DisCo feeder bands
       else if (
@@ -104,7 +103,7 @@ export function TenancyConciergeChat() {
         lower.includes('disco')
       ) {
         replyText =
-          'We verify power feeder bands on-site before listing:\n\n• Band A: 20+ hours of daily grid power.\n• Band B: 16–20 hours daily.\n• Band C: 12–16 hours daily.\n\nEvery listing clearly states its verified supply schedule so you know what to expect.';
+          'Power details (DisCo band, meter type, and generator/solar backup) are submitted by the landlord (defaulting to "Not specified" until supplied) and checked during on-site property visits:\n\n• Dedicated vs. shared prepaid meter status.\n• DisCo band (Band A/B/C) where declared by owner.\n• Any generator or solar inverter provision on site.\n\nIf a home lists "Not specified", we recommend confirming recent grid hours directly with the property custodian during your free viewing.';
       }
       // 3. Prepaid Metering
       else if (
@@ -186,9 +185,8 @@ export function TenancyConciergeChat() {
       // 7. General fallback
       else {
         replyText =
-          'I am here to help with questions on verified rentals, ₦0 free inspections, power bands, and utility setups. You can also chat directly with our compliance team on WhatsApp.';
-        escalation =
-          'https://wa.me/2348030000000?text=Hello%20HouseOne%20Support,%20I%20have%20a%20question.';
+          'I am here to help with questions on verified rentals, ₦0 free inspections, power bands, and utility setups. For personal assistance, submit a support enquiry directly to our Admin Desk.';
+        escalation = '/support#support-enquiry-form';
       }
 
       const botReply: ChatMessage = {
@@ -208,14 +206,14 @@ export function TenancyConciergeChat() {
   return (
     <>
       {/* High-Contrast Floating Support Button */}
-      <div className="fixed bottom-6 right-6 z-40">
+      <div className="fixed bottom-20 sm:bottom-6 right-4 sm:right-6 z-40">
         {!isOpen && (
           <button
             type="button"
             onClick={() => setIsOpen(true)}
             style={{ backgroundColor: '#0F3D2E' }}
-            className="group flex items-center gap-3 pl-4 pr-5 py-3 text-white rounded-full shadow-[0_12px_36px_rgba(15,61,46,0.45)] hover:shadow-2xl transition-all duration-200 cursor-pointer border-2 border-emerald-400/30 hover:border-emerald-400 hover:scale-[1.03]"
-            aria-label="Open HouseOne Support"
+            className="group flex items-center gap-2.5 sm:gap-3 pl-3.5 sm:pl-4 pr-4 sm:pr-5 py-2.5 sm:py-3 text-white rounded-full shadow-[0_12px_36px_rgba(15,61,46,0.45)] hover:shadow-2xl transition-all duration-200 cursor-pointer border-2 border-emerald-400/30 hover:border-emerald-400 hover:scale-[1.03]"
+            aria-label="Open MyRentNest Support"
           >
             {/* Bold, Highly-Visible Support Headset Icon */}
             <div className="relative w-9 h-9 rounded-full bg-emerald-600/50 flex items-center justify-center shrink-0 border border-emerald-300/40">
@@ -253,7 +251,7 @@ export function TenancyConciergeChat() {
 
       {/* Support Chat Drawer */}
       {isOpen && (
-        <div className="fixed bottom-5 right-5 sm:bottom-6 sm:right-6 z-50 w-[92vw] sm:w-[420px] max-h-[85vh] h-[590px] bg-paper rounded-2xl border border-ink/20 shadow-[0_24px_60px_rgba(22,20,15,0.28)] flex flex-col overflow-hidden animate-fade-in font-sans">
+        <div className="fixed bottom-2 sm:bottom-6 right-2 sm:right-6 z-50 w-[96vw] sm:w-[420px] max-h-[92vh] sm:max-h-[85vh] h-[590px] bg-paper rounded-2xl border border-ink/20 shadow-[0_24px_60px_rgba(22,20,15,0.28)] flex flex-col overflow-hidden animate-fade-in font-sans">
           {/* Header */}
           <header
             style={{ backgroundColor: '#0F3D2E' }}
@@ -276,7 +274,7 @@ export function TenancyConciergeChat() {
               </div>
               <div>
                 <h3 className="text-sm font-bold text-white tracking-tight flex items-center gap-1.5">
-                  HouseOne Support
+                  MyRentNest Support
                 </h3>
                 <p className="text-[11px] text-emerald-200 font-medium flex items-center gap-1.5">
                   <span className="w-1.5 h-1.5 rounded-full bg-emerald-400 inline-block animate-pulse" />
@@ -286,22 +284,15 @@ export function TenancyConciergeChat() {
             </div>
 
             <div className="flex items-center gap-2">
-              {/* WhatsApp Quick Link */}
-              <a
-                href="https://wa.me/2348030000000?text=Hello%20HouseOne%20Support,%20I%20need%20assistance."
-                target="_blank"
-                rel="noopener noreferrer"
+              {/* Support Ticket Quick Link */}
+              <Link
+                href="/support#support-enquiry-form"
+                onClick={() => setIsOpen(false)}
                 className="inline-flex items-center gap-1.5 text-[11px] font-bold text-white px-2.5 py-1.5 rounded-lg border border-emerald-400/40 bg-emerald-800/40 hover:bg-emerald-700/60 transition-colors"
-                title="Chat with human support on WhatsApp"
+                title="Open a support ticket for the Admin Desk"
               >
-                <svg
-                  className="w-3.5 h-3.5 text-emerald-300 fill-current"
-                  viewBox="0 0 24 24"
-                >
-                  <path d="M.057 24l1.687-6.163c-1.041-1.804-1.588-3.849-1.587-5.946.003-6.556 5.338-11.891 11.893-11.891 3.181.001 6.167 1.24 8.413 3.488 2.245 2.248 3.481 5.236 3.48 8.414-.003 6.557-5.338 11.892-11.893 11.892-1.99-.001-3.951-.5-5.688-1.448l-6.305 1.654zm6.597-3.807c1.676.995 3.276 1.591 5.392 1.592 5.448 0 9.886-4.434 9.889-9.885.002-5.462-4.415-9.89-9.881-9.892-5.452 0-9.887 4.434-9.889 9.884-.001 2.225.651 3.891 1.746 5.634l-.999 3.648 3.742-.981z" />
-                </svg>
-                <span>WhatsApp</span>
-              </a>
+                <span>Open Ticket</span>
+              </Link>
 
               {/* Close Button */}
               <button
@@ -378,15 +369,14 @@ export function TenancyConciergeChat() {
                   {/* Escalation Link */}
                   {msg.escalationLink && (
                     <div className="mt-2.5 pt-2.5 border-t border-ink/10">
-                      <a
+                      <Link
                         href={msg.escalationLink}
-                        target="_blank"
-                        rel="noopener noreferrer"
+                        onClick={() => setIsOpen(false)}
                         className="inline-flex items-center gap-1.5 text-xs font-bold text-forest-800 hover:text-forest-950 underline"
                       >
-                        <span>Chat with compliance on WhatsApp</span>
+                        <span>Submit ticket to Support &amp; Admin Desk</span>
                         <span>→</span>
-                      </a>
+                      </Link>
                     </div>
                   )}
                 </div>

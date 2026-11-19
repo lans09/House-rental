@@ -42,10 +42,15 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         return;
       }
       const parsed = JSON.parse(raw) as MemberRecord;
+      const normalizedEmail = parsed.email.replace(/@(houseone|rentmadeeazy)\.ng$/i, '@myrentnest.com');
       const latest =
         HouseOneStore.getMembers().find(
-          (m) => m.id === parsed.id || m.email.toLowerCase() === parsed.email.toLowerCase()
-        ) || parsed;
+          (m) => m.id === parsed.id || m.email.toLowerCase() === normalizedEmail.toLowerCase()
+        ) || {
+          ...parsed,
+          email: normalizedEmail,
+          businessName: parsed.businessName?.replace(/HouseOne|RentMadeEazy/gi, 'MyRentNest'),
+        };
       setUser(latest);
     } catch {
       setUser(null);
@@ -68,6 +73,11 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   const signOut = () => {
     setUser(null);
     syncLegacyKeys(null);
+    fetch('/api/auth', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ action: 'logout' }),
+    }).catch(() => {});
   };
 
   return (

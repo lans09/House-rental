@@ -27,6 +27,10 @@ export default function ProfilePage() {
   // Notifications
   const [whatsappAlerts, setWhatsappAlerts] = useState(true);
   const [emailAlerts, setEmailAlerts] = useState(true);
+  const [viewingAlerts, setViewingAlerts] = useState(true);
+  const [listingAlerts, setListingAlerts] = useState(true);
+  const [savedHomeAlerts, setSavedHomeAlerts] = useState(true);
+  const [leadAlerts, setLeadAlerts] = useState(true);
 
   useEffect(() => {
     if (user) {
@@ -38,6 +42,12 @@ export default function ProfilePage() {
       setBusinessName(user.businessName || '');
       if (user.listerType) setListerType(user.listerType);
       setAccountName(`${user.firstName} ${user.lastName}`);
+      setWhatsappAlerts(user.notificationWhatsapp ?? true);
+      setEmailAlerts(user.notificationEmail ?? true);
+      setViewingAlerts(user.notificationViewings ?? true);
+      setListingAlerts(user.notificationListings ?? true);
+      setSavedHomeAlerts(user.notificationSavedAlerts ?? true);
+      setLeadAlerts(user.notificationLeads ?? true);
     }
   }, [user]);
 
@@ -341,27 +351,29 @@ export default function ProfilePage() {
 
         {/* Tab 3: Notifications */}
         {activeTab === 'notifications' && (
-          <div className="bg-white border border-ink/15 rounded-3xl p-6 sm:p-8 shadow-sm max-w-2xl space-y-5">
-            <h2 className="text-xl font-bold text-ink tracking-tight mb-2">
-              Communication &amp; Alerts
-            </h2>
+          <div className="bg-white border border-ink/15 rounded-3xl p-6 sm:p-8 shadow-sm max-w-2xl space-y-4">
+            <div className="space-y-1 mb-2">
+              <h2 className="text-xl font-bold text-ink tracking-tight">
+                Communication &amp; Alert Channels
+              </h2>
+              <p className="text-xs text-ink-600">
+                Customize how MyRentNest notifies you across email, WhatsApp, and your in-app alert bell.
+              </p>
+            </div>
 
-            <label className="flex items-start gap-3 p-4 rounded-xl border border-ink/10 bg-paper cursor-pointer">
-              <input
-                type="checkbox"
-                checked={whatsappAlerts}
-                onChange={(e) => setWhatsappAlerts(e.target.checked)}
-                className="w-4 h-4 mt-0.5 accent-forest-800"
-              />
+            <div className="flex items-start justify-between gap-3 p-4 rounded-xl border border-forest-200/80 bg-forest-50/50">
               <div>
                 <span className="text-sm font-semibold text-ink block">
-                  Instant WhatsApp Tour Notifications
+                  Account Security &amp; Moderation Notices
                 </span>
                 <span className="text-xs text-ink-600 leading-relaxed">
-                  Receive an immediate WhatsApp ping whenever a verified prospective tenant books an inspection slot.
+                  Password resets, KYC compliance audits, and listing status approvals are always delivered.
                 </span>
               </div>
-            </label>
+              <span className="shrink-0 text-[10px] font-bold uppercase tracking-wider px-2.5 py-1 rounded-full bg-forest-800 text-white">
+                Always On
+              </span>
+            </div>
 
             <label className="flex items-start gap-3 p-4 rounded-xl border border-ink/10 bg-paper cursor-pointer">
               <input
@@ -372,10 +384,95 @@ export default function ProfilePage() {
               />
               <div>
                 <span className="text-sm font-semibold text-ink block">
-                  Daily Ledger Digest via Email
+                  Transactional Email Notifications
                 </span>
                 <span className="text-xs text-ink-600 leading-relaxed">
-                  Receive a daily summary of audit status updates and mandate compliance notes.
+                  Master switch for non-security email updates (mandate receipts, viewing alerts, and digests).
+                </span>
+              </div>
+            </label>
+
+            <label className="flex items-start gap-3 p-4 rounded-xl border border-ink/10 bg-paper cursor-pointer">
+              <input
+                type="checkbox"
+                checked={viewingAlerts}
+                onChange={(e) => setViewingAlerts(e.target.checked)}
+                className="w-4 h-4 mt-0.5 accent-forest-800"
+              />
+              <div>
+                <span className="text-sm font-semibold text-ink block">
+                  Inspection Viewing Requests &amp; Confirmations
+                </span>
+                <span className="text-xs text-ink-600 leading-relaxed">
+                  Instant alerts when a seeker books a ₦0 viewing or when a landlord confirms your slot.
+                </span>
+              </div>
+            </label>
+
+            <label className="flex items-start gap-3 p-4 rounded-xl border border-ink/10 bg-paper cursor-pointer">
+              <input
+                type="checkbox"
+                checked={listingAlerts}
+                onChange={(e) => setListingAlerts(e.target.checked)}
+                className="w-4 h-4 mt-0.5 accent-forest-800"
+              />
+              <div>
+                <span className="text-sm font-semibold text-ink block">
+                  Mandate Document Audit &amp; Clarification Updates
+                </span>
+                <span className="text-xs text-ink-600 leading-relaxed">
+                  Per-document verification feedback and listing publish status updates.
+                </span>
+              </div>
+            </label>
+
+            <label className="flex items-start gap-3 p-4 rounded-xl border border-ink/10 bg-paper cursor-pointer">
+              <input
+                type="checkbox"
+                checked={savedHomeAlerts}
+                onChange={(e) => setSavedHomeAlerts(e.target.checked)}
+                className="w-4 h-4 mt-0.5 accent-forest-800"
+              />
+              <div>
+                <span className="text-sm font-semibold text-ink block">
+                  Saved Homes &amp; Price Drop Alerts
+                </span>
+                <span className="text-xs text-ink-600 leading-relaxed">
+                  Get alerted when shortlisted rentals change price or matching verified homes launch.
+                </span>
+              </div>
+            </label>
+
+            <label className="flex items-start gap-3 p-4 rounded-xl border border-ink/10 bg-paper cursor-pointer">
+              <input
+                type="checkbox"
+                checked={leadAlerts}
+                onChange={(e) => setLeadAlerts(e.target.checked)}
+                className="w-4 h-4 mt-0.5 accent-forest-800"
+              />
+              <div>
+                <span className="text-sm font-semibold text-ink block">
+                  Direct Contact Unlock Lead Pings
+                </span>
+                <span className="text-xs text-ink-600 leading-relaxed">
+                  Notify landlords when a verified seeker unlocks their direct WhatsApp details.
+                </span>
+              </div>
+            </label>
+
+            <label className="flex items-start gap-3 p-4 rounded-xl border border-ink/10 bg-paper cursor-pointer">
+              <input
+                type="checkbox"
+                checked={whatsappAlerts}
+                onChange={(e) => setWhatsappAlerts(e.target.checked)}
+                className="w-4 h-4 mt-0.5 accent-forest-800"
+              />
+              <div>
+                <span className="text-sm font-semibold text-ink block">
+                  Instant WhatsApp Concierge Pings
+                </span>
+                <span className="text-xs text-ink-600 leading-relaxed">
+                  Enable urgent viewing slot coordination directly on your verified WhatsApp line.
                 </span>
               </div>
             </label>
@@ -383,7 +480,39 @@ export default function ProfilePage() {
             <button
               type="button"
               onClick={() => {
-                setSavedNotice('Notification preferences updated.');
+                if (user) {
+                  const updated: MemberRecord = {
+                    ...user,
+                    notificationEmail: emailAlerts,
+                    notificationWhatsapp: whatsappAlerts,
+                    notificationViewings: viewingAlerts,
+                    notificationListings: listingAlerts,
+                    notificationSavedAlerts: savedHomeAlerts,
+                    notificationLeads: leadAlerts,
+                  };
+                  HouseOneStore.addOrUpdateMember(updated);
+                  signIn(updated);
+                  fetch('/api/auth', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({
+                      action: 'update-preferences',
+                      email: user.email,
+                      notificationEmail: emailAlerts,
+                      notificationWhatsapp: whatsappAlerts,
+                      notificationViewings: viewingAlerts,
+                      notificationListings: listingAlerts,
+                      notificationSavedAlerts: savedHomeAlerts,
+                      notificationLeads: leadAlerts,
+                    }),
+                  }).catch(() => {});
+                }
+                HouseOneStore.emitToast({
+                  title: 'Notification preferences saved',
+                  message: 'Your email and alert channel preferences are up to date.',
+                  tone: 'success',
+                });
+                setSavedNotice('Notification preferences saved to your account.');
                 setTimeout(() => setSavedNotice(null), 3000);
               }}
               className="px-6 py-2.5 rounded-xl bg-forest-800 text-white text-sm font-semibold hover:bg-ink transition-colors cursor-pointer"

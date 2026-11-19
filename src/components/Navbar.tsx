@@ -4,6 +4,7 @@ import React, { useEffect, useState, useRef } from 'react';
 import Link from 'next/link';
 import { Logo } from '@/components/Logo';
 import { useAuth } from '@/context/AuthContext';
+import { NotificationBell } from '@/components/NotificationBell';
 
 const NAV_LINKS = [
   { href: '/properties', label: 'Verified Rentals' },
@@ -52,11 +53,12 @@ export function Navbar() {
     : 'U';
 
   return (
-    <header
-      className={`sticky top-0 z-50 bg-paper/95 backdrop-blur transition-shadow ${
-        scrolled ? 'shadow-[0_1px_0_rgba(22,20,15,0.08)]' : ''
-      }`}
-    >
+    <>
+      <header
+        className={`sticky top-0 z-50 bg-paper/95 backdrop-blur transition-shadow ${
+          scrolled ? 'shadow-[0_1px_0_rgba(22,20,15,0.08)]' : ''
+        }`}
+      >
       <div className="container-x flex h-[68px] sm:h-[72px] items-center justify-between">
         <Logo />
 
@@ -102,6 +104,8 @@ export function Navbar() {
               Free
             </span>
           </Link>
+
+          <NotificationBell />
 
           {isAuthenticated && user ? (
             /* Signed In User Menu Pill */
@@ -195,24 +199,26 @@ export function Navbar() {
                       <span>Profile &amp; Payouts</span>
                     </Link>
 
-                    <Link
-                      href="/admin"
-                      onClick={() => setUserMenuOpen(false)}
-                      className="flex items-center gap-3 px-4 py-2.5 text-xs font-semibold text-ink hover:bg-paper-100 hover:text-forest-900 transition-colors"
-                    >
-                      <svg
-                        className="w-4 h-4 text-ink-600"
-                        viewBox="0 0 24 24"
-                        fill="none"
-                        stroke="currentColor"
-                        strokeWidth="2"
-                        strokeLinecap="round"
-                        strokeLinejoin="round"
+                    {user.role === 'admin' && (
+                      <Link
+                        href="/admin"
+                        onClick={() => setUserMenuOpen(false)}
+                        className="flex items-center gap-3 px-4 py-2.5 text-xs font-semibold text-ink hover:bg-paper-100 hover:text-forest-900 transition-colors"
                       >
-                        <path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z" />
-                      </svg>
-                      <span>Admin Verification Desk</span>
-                    </Link>
+                        <svg
+                          className="w-4 h-4 text-ink-600"
+                          viewBox="0 0 24 24"
+                          fill="none"
+                          stroke="currentColor"
+                          strokeWidth="2"
+                          strokeLinecap="round"
+                          strokeLinejoin="round"
+                        >
+                          <path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z" />
+                        </svg>
+                        <span>Admin Verification Desk</span>
+                      </Link>
+                    )}
 
                     <Link
                       href="/support"
@@ -276,15 +282,17 @@ export function Navbar() {
           )}
         </div>
 
-        {/* Mobile Menu Button */}
-        <button
-          type="button"
-          onClick={() => setMobileOpen((v) => !v)}
-          className="relative flex h-10 w-10 items-center justify-center rounded-full border border-ink/15 text-ink transition-colors hover:bg-ink/5 active:scale-95 md:hidden"
-          aria-expanded={mobileOpen}
-          aria-controls="mobile-menu"
-          aria-label={mobileOpen ? 'Close main menu' : 'Open main menu'}
-        >
+        {/* Mobile Right Actions: Notification Bell + Menu Button */}
+        <div className="flex items-center gap-2 md:hidden">
+          <NotificationBell />
+          <button
+            type="button"
+            onClick={() => setMobileOpen((v) => !v)}
+            className="relative flex h-10 w-10 items-center justify-center rounded-full border border-ink/15 text-ink transition-colors hover:bg-ink/5 active:scale-95"
+            aria-expanded={mobileOpen}
+            aria-controls="mobile-menu"
+            aria-label={mobileOpen ? 'Close main menu' : 'Open main menu'}
+          >
           {mobileOpen ? (
             <svg
               className="h-5 w-5"
@@ -313,21 +321,23 @@ export function Navbar() {
               <line x1="4" y1="17" x2="20" y2="17" />
             </svg>
           )}
-        </button>
+          </button>
+        </div>
       </div>
+    </header>
 
-      {/* Mobile Drawer */}
+      {/* Mobile Drawer (rendered outside <header> so backdrop-blur never traps fixed positioning) */}
       {mobileOpen && (
-        <div className="fixed inset-x-0 top-[68px] sm:top-[72px] bottom-0 z-50 flex flex-col md:hidden">
+        <div className="fixed inset-x-0 top-[68px] sm:top-[72px] bottom-0 z-[60] flex flex-col md:hidden">
           <div
-            className="fixed inset-0 top-[68px] sm:top-[72px] bg-ink/30 backdrop-blur-sm -z-10 animate-fade-in"
+            className="fixed inset-0 top-[68px] sm:top-[72px] bg-ink/35 backdrop-blur-sm -z-10 animate-fade-in"
             onClick={() => setMobileOpen(false)}
             aria-hidden="true"
           />
 
           <div
             id="mobile-menu"
-            className="max-h-[calc(100vh-68px)] overflow-y-auto border-b border-ink/10 bg-paper px-4 pb-8 pt-4 shadow-2xl"
+            className="w-full min-h-full max-h-[calc(100dvh-68px)] sm:max-h-[calc(100dvh-72px)] overflow-y-auto overscroll-contain bg-paper px-4 pb-10 pt-5 shadow-2xl"
           >
             <nav className="flex flex-col space-y-1" aria-label="Mobile">
               {NAV_LINKS.map((l) => (
@@ -384,13 +394,15 @@ export function Navbar() {
                     >
                       Profile &amp; Payouts
                     </Link>
-                    <Link
-                      href="/admin"
-                      onClick={() => setMobileOpen(false)}
-                      className="flex h-11 w-full items-center justify-center rounded-xl border border-ink/15 bg-white px-4 text-sm font-semibold text-ink transition-colors hover:bg-paper-100"
-                    >
-                      Admin Desk
-                    </Link>
+                    {user.role === 'admin' && (
+                      <Link
+                        href="/admin"
+                        onClick={() => setMobileOpen(false)}
+                        className="flex h-11 w-full items-center justify-center rounded-xl border border-ink/15 bg-white px-4 text-sm font-semibold text-ink transition-colors hover:bg-paper-100"
+                      >
+                        Admin Desk
+                      </Link>
+                    )}
                     <button
                       type="button"
                       onClick={() => {
@@ -416,6 +428,6 @@ export function Navbar() {
           </div>
         </div>
       )}
-    </header>
+    </>
   );
 }

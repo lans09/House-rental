@@ -14,7 +14,7 @@ export function VerificationDossier() {
           </h2>
           <p className="text-[14px] sm:text-[15px] text-ink-600 max-w-2xl leading-relaxed">
             In Nigeria, multiple freelance touts quote conflicting prices for the same vacant house and demand inspection fees just to view it. 
-            On RentOra, agents and landlords must submit ownership papers and direct mandates before their listing is approved.
+            On MyRentNest, agents and landlords must submit ownership papers and direct mandates before their listing is approved.
           </p>
         </div>
 
@@ -69,7 +69,7 @@ export function VerificationDossier() {
           {/* Stamped Seal */}
           <div className="p-3 bg-white rounded-xl border border-ink/10 flex items-center justify-between shadow-sm">
             <div className="text-[12px]">
-              <span className="font-semibold text-ink block">HouseOne Verification Desk</span>
+              <span className="font-semibold text-ink block">MyRentNest Verification Desk</span>
               <span className="text-ink-600 text-[11px]">Direct Mandate Confirmed · Zero Middlemen</span>
             </div>
             <div className="h-8 px-2.5 rounded-full border border-ink flex items-center justify-center text-ink text-[11px] font-bold">

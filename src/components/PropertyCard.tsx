@@ -1,6 +1,6 @@
 'use client';
 
-import React from 'react';
+import React, { useState, useMemo, useRef } from 'react';
 import Link from 'next/link';
 import { Property } from '@/types/database.types';
 
@@ -18,12 +18,16 @@ export interface CatalogueProperty {
   unit_info?: string;
   description?: string;
   rent_price: number;
+  service_charge?: number;
+  caution_fee?: number;
+  legal_fee_pct?: number;
   total_upfront_estimate?: number;
   property_type: any;
   listing_type?: 'rent' | 'sale';
   is_verified?: boolean;
   is_featured?: boolean;
   cover_image_url?: string;
+  images?: string[];
 }
 
 interface PropertyCardProps {
@@ -41,16 +45,22 @@ interface PropertyCardProps {
     unit_info?: string;
     description?: string;
     rent_price: number;
+    service_charge?: number;
+    caution_fee?: number;
+    legal_fee_pct?: number;
     total_upfront_estimate?: number;
     property_type: any;
     listing_type?: 'rent' | 'sale';
     is_verified?: boolean;
     is_featured?: boolean;
     cover_image_url?: string;
+    images?: string[];
   });
 }
 
 export function PropertyCard({ property }: PropertyCardProps) {
+  const [currentIdx, setCurrentIdx] = useState(0);
+
   const formatNaira = (amount: number) => {
     return new Intl.NumberFormat('en-NG', {
       style: 'currency',
@@ -59,9 +69,75 @@ export function PropertyCard({ property }: PropertyCardProps) {
     }).format(amount);
   };
 
-  const defaultImage =
-    property.cover_image_url ||
-    '/images/hero-eastern-nigerian-mansion.jpg';
+  // Compile full image list without injecting unrelated stock house photos on empty dossiers
+  const imageList: string[] = useMemo(() => {
+    if (Array.isArray(property.images) && property.images.filter(Boolean).length > 0) {
+      return property.images.filter(Boolean);
+    }
+    const anyProp = property as any;
+    if (Array.isArray(anyProp.property_images) && anyProp.property_images.length > 0) {
+      return anyProp.property_images.map((pi: any) => pi.image_url).filter(Boolean);
+    }
+    if (property.cover_image_url) {
+      return [property.cover_image_url];
+    }
+    return [];
+  }, [property]);
+
+  const hasMultiple = imageList.length > 1;
+  const currentImage = imageList[currentIdx] || imageList[0] || '';
+
+  const nextImage = (e?: React.MouseEvent) => {
+    if (e) {
+      e.preventDefault();
+      e.stopPropagation();
+    }
+    setCurrentIdx((prev) => (prev + 1) % imageList.length);
+  };
+
+  const prevImage = (e?: React.MouseEvent) => {
+    if (e) {
+      e.preventDefault();
+      e.stopPropagation();
+    }
+    setCurrentIdx((prev) => (prev - 1 + imageList.length) % imageList.length);
+  };
+
+  const jumpToImage = (idx: number, e?: React.MouseEvent) => {
+    if (e) {
+      e.preventDefault();
+      e.stopPropagation();
+    }
+    setCurrentIdx(idx);
+  };
+
+  // Touch swipe support for mobile
+  const touchStartX = useRef<number | null>(null);
+  const touchEndX = useRef<number | null>(null);
+
+  const handleTouchStart = (e: React.TouchEvent) => {
+    touchStartX.current = e.targetTouches[0].clientX;
+  };
+
+  const handleTouchMove = (e: React.TouchEvent) => {
+    touchEndX.current = e.targetTouches[0].clientX;
+  };
+
+  const handleTouchEnd = (e: React.TouchEvent) => {
+    if (touchStartX.current === null || touchEndX.current === null) return;
+    const deltaX = touchStartX.current - touchEndX.current;
+    if (deltaX > 35) {
+      // Swiped left -> next photo
+      e.preventDefault();
+      nextImage();
+    } else if (deltaX < -35) {
+      // Swiped right -> prev photo
+      e.preventDefault();
+      prevImage();
+    }
+    touchStartX.current = null;
+    touchEndX.current = null;
+  };
 
   const isSale = property.listing_type === 'sale';
   const isFlatOrUnit =
@@ -90,36 +166,132 @@ export function PropertyCard({ property }: PropertyCardProps) {
 
   return (
     <article className="group flex flex-col bg-white rounded-2xl border border-ink/10 overflow-hidden shadow-sm hover:shadow-md transition-shadow">
-      {/* Property Image with Badges */}
-      <Link
-        href={`/properties/${property.slug}`}
-        className="relative block aspect-[4/3] w-full overflow-hidden bg-paper-100"
+      {/* Property Image with Badges & Interactive Indicative Top Slider */}
+      <div
+        className="relative block aspect-[4/3] w-full overflow-hidden bg-paper-100 select-none"
+        onTouchStart={handleTouchStart}
+        onTouchMove={handleTouchMove}
+        onTouchEnd={handleTouchEnd}
       >
-        <img
-          src={defaultImage}
-          alt={`${property.title} in ${property.area}`}
-          className="h-full w-full object-cover transition-transform duration-500 group-hover:scale-[1.03]"
-        />
+        <Link
+          href={`/properties/${property.slug}`}
+          className="absolute inset-0 block w-full h-full"
+        >
+          {currentImage ? (
+            <img
+              src={currentImage}
+              alt={`${property.title} in ${property.area}`}
+              className="h-full w-full object-cover transition-transform duration-500 group-hover:scale-[1.03]"
+            />
+          ) : (
+            <div className="h-full w-full flex flex-col items-center justify-center bg-paper-100 text-ink-600 px-4 text-center">
+              <span className="text-xs font-semibold">Photos pending site verification</span>
+              <span className="text-[11px] text-ink-500 mt-0.5">Tap to inspect dossier</span>
+            </div>
+          )}
+        </Link>
 
-        {/* Top-left: purpose badge */}
-        <span className="absolute left-3 top-3 rounded-full bg-white/95 px-3 py-1 text-[12px] sm:text-[13px] font-semibold text-ink shadow-sm backdrop-blur-sm">
+        {/* 1. Indicative Top Segmented Indicator Bar (▬ ▬ ▬ ▬) */}
+        {hasMultiple && (
+          <div
+            className="absolute top-2 inset-x-2.5 z-20 flex items-center gap-1.5 pointer-events-auto"
+            onClick={(e) => {
+              e.preventDefault();
+              e.stopPropagation();
+            }}
+          >
+            {imageList.map((_, idx) => (
+              <button
+                key={idx}
+                type="button"
+                onClick={(e) => jumpToImage(idx, e)}
+                aria-label={`Show photo ${idx + 1} of ${imageList.length}`}
+                className="relative flex-1 py-1 group/bar cursor-pointer focus:outline-none"
+              >
+                <div
+                  className={`h-1.5 rounded-full transition-all duration-300 ${
+                    idx === currentIdx
+                      ? 'bg-white shadow-[0_1px_5px_rgba(0,0,0,0.8)] ring-1 ring-black/20'
+                      : 'bg-white/40 hover:bg-white/80 backdrop-blur-xs'
+                  }`}
+                />
+              </button>
+            ))}
+          </div>
+        )}
+
+        {/* 2. Top-left: Purpose badge */}
+        <span
+          className={`absolute left-3 ${
+            hasMultiple ? 'top-6 sm:top-7' : 'top-3'
+          } rounded-full bg-white/95 px-3 py-1 text-[12px] sm:text-[13px] font-semibold text-ink shadow-sm backdrop-blur-sm pointer-events-none z-10`}
+        >
           {isSale ? 'For sale' : 'For rent'}
         </span>
 
-        {/* Top-right: direct mandate badge */}
-        {property.is_featured && (
-          <span className="absolute right-3 top-3 rounded-full bg-ink/85 px-2.5 py-1 text-[11px] font-medium text-amber-300 backdrop-blur-sm shadow-sm">
-            Direct mandate
-          </span>
+        {/* 3. Top-right: Photo counter badge with camera icon & Direct Mandate */}
+        <div
+          className={`absolute right-3 ${
+            hasMultiple ? 'top-6 sm:top-7' : 'top-3'
+          } flex items-center gap-1.5 pointer-events-none z-10`}
+        >
+          {hasMultiple && (
+            <span className="rounded-full bg-ink/80 px-2.5 py-0.5 text-[11px] font-semibold text-white backdrop-blur-md shadow-sm border border-white/10 flex items-center gap-1">
+              <svg className="w-3 h-3 text-white/90" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M3 9a2 2 0 012-2h.93a2 2 0 001.664-.89l.812-1.22A2 2 0 0110.07 4h3.86a2 2 0 011.664.89l.812 1.22A2 2 0 0018.07 7H19a2 2 0 012 2v9a2 2 0 01-2 2H5a2 2 0 01-2-2V9z" />
+                <circle cx="12" cy="13" r="3" />
+              </svg>
+              <span>{currentIdx + 1}/{imageList.length}</span>
+            </span>
+          )}
+
+          {property.is_featured && (
+            <span className="rounded-full bg-ink/85 px-2.5 py-1 text-[11px] font-medium text-amber-300 backdrop-blur-sm shadow-sm">
+              Direct mandate
+            </span>
+          )}
+        </div>
+
+        {/* 4. Left & Right Navigation Chevron Controls */}
+        {hasMultiple && (
+          <>
+            <button
+              type="button"
+              onClick={prevImage}
+              aria-label="Previous photo"
+              className="absolute left-2 top-1/2 -translate-y-1/2 z-20 w-8 h-8 rounded-full bg-black/45 hover:bg-black/85 text-white flex items-center justify-center opacity-0 group-hover:opacity-100 transition-opacity backdrop-blur-sm shadow-md cursor-pointer active:scale-95"
+            >
+              <svg className="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth="2.5">
+                <path strokeLinecap="round" strokeLinejoin="round" d="M15 19l-7-7 7-7" />
+              </svg>
+            </button>
+            <button
+              type="button"
+              onClick={nextImage}
+              aria-label="Next photo"
+              className="absolute right-2 top-1/2 -translate-y-1/2 z-20 w-8 h-8 rounded-full bg-black/45 hover:bg-black/85 text-white flex items-center justify-center opacity-0 group-hover:opacity-100 transition-opacity backdrop-blur-sm shadow-md cursor-pointer active:scale-95"
+            >
+              <svg className="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth="2.5">
+                <path strokeLinecap="round" strokeLinejoin="round" d="M9 5l7 7-7 7" />
+              </svg>
+            </button>
+          </>
         )}
 
-        {/* Bottom overlay: unit type indicator */}
-        <div className="absolute bottom-2.5 left-2.5 right-2.5 flex items-center justify-between">
+        {/* 5. Bottom overlay: Unit type indicator & Mobile Swipe Cue */}
+        <div className="absolute bottom-2.5 left-2.5 right-2.5 flex items-center justify-between pointer-events-none z-10">
           <span className="rounded-md bg-ink/80 px-2 py-0.5 text-[11px] font-medium text-white backdrop-blur-md">
             {getUnitTypeLabel()}
           </span>
+
+          {hasMultiple && (
+            <span className="sm:hidden text-[10px] font-medium text-white/90 bg-black/50 backdrop-blur-sm px-2 py-0.5 rounded-full flex items-center gap-1">
+              <span>Swipe</span>
+              <span>⇄</span>
+            </span>
+          )}
         </div>
-      </Link>
+      </div>
 
       {/* Property Content */}
       <div className="p-4 sm:p-5 flex flex-1 flex-col justify-between">
@@ -145,6 +317,20 @@ export function PropertyCard({ property }: PropertyCardProps) {
               </span>
             )}
           </div>
+          {!isSale && (
+            <p className="text-[11px] text-ink-600 tabular-nums">
+              Service charge:{' '}
+              <span className="font-medium text-ink">
+                {property.service_charge && property.service_charge > 0
+                  ? formatNaira(property.service_charge)
+                  : '₦0'}
+              </span>{' '}
+              · Legal:{' '}
+              <span className="font-medium text-ink">
+                {property.legal_fee_pct ?? 10}%
+              </span>
+            </p>
+          )}
 
           {/* Title */}
           <Link href={`/properties/${property.slug}`} className="block">
@@ -158,7 +344,7 @@ export function PropertyCard({ property }: PropertyCardProps) {
             {property.area}, {property.state}
           </p>
 
-          {/* Optional Short Description (Clamped safely) */}
+          {/* Optional Short Description */}
           {property.description && (
             <p className="text-[12px] sm:text-[13px] text-ink-600 line-clamp-2 leading-relaxed pt-0.5">
               {property.description.split('\n')[0]}
@@ -205,7 +391,7 @@ export function PropertyCard({ property }: PropertyCardProps) {
             >
               <polyline points="20 6 9 17 4 12" />
             </svg>
-            <span>Mandate & title verified</span>
+            <span>Mandate &amp; title verified</span>
           </p>
           <Link
             href={`/properties/${property.slug}`}

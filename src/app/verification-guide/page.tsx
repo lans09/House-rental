@@ -10,7 +10,7 @@ export default function VerificationGuidePage() {
     {
       num: '01',
       title: 'Direct Landlord Mandate Submission',
-      desc: 'Agents must submit written proof of instruction and authorization directly from the genuine property owner. Unaccredited street touts who merely copy phone numbers off perimeter walls cannot list on RentOra.',
+      desc: 'Agents must submit written proof of instruction and authorization directly from the genuine property owner. Unaccredited street touts who merely copy phone numbers off perimeter walls cannot list on MyRentNest.',
     },
     {
       num: '02',
@@ -58,7 +58,7 @@ export default function VerificationGuidePage() {
             </span>
           </h1>
           <p className="text-[15px] sm:text-[17px] text-ink-600 leading-relaxed font-normal">
-            RentOra eliminates fake adverts, ghost listings, and rogue agent markups. Our agents must submit certified ownership documents, direct landlord mandates, and locked price schedules before any listing is confirmed.
+            MyRentNest eliminates fake adverts, ghost listings, and rogue agent markups. Our agents must submit certified ownership documents, direct landlord mandates, and locked price schedules before any listing is confirmed.
           </p>
         </div>
 
@@ -109,8 +109,8 @@ export default function VerificationGuidePage() {
               The ₦0 Inspection Fee Guarantee
             </h2>
             <p className="text-[14px] sm:text-[16px] text-white/80 leading-relaxed font-light">
-              In Nigeria, property hunters waste tens of thousands of Naira paying informal "inspection fees" or "gate passes" to street touts just to view an apartment.
-              On RentOra, seekers NEVER pay an inspection fee to view a verified property. If any listing agent attempts to charge you an inspection fee before viewing, tap Report for an immediate license ban.
+              In Nigeria, property hunters waste tens of thousands of Naira paying informal &ldquo;inspection fees&rdquo; or &ldquo;gate passes&rdquo; to street touts just to view an apartment.
+              On MyRentNest, seekers NEVER pay an inspection fee to view a verified property. If any listing agent attempts to charge you an inspection fee before viewing, tap Report for an immediate license ban.
             </p>
             <div className="pt-4 flex flex-wrap gap-4 text-[14px] font-semibold">
               <Link

@@ -23,22 +23,22 @@ export function DocumentViewerModal({
 
   return (
     <div
-      className="fixed inset-0 z-50 bg-ink/80 backdrop-blur-sm flex items-center justify-center p-4"
+      className="fixed inset-0 z-50 bg-ink/80 backdrop-blur-sm flex items-center justify-center p-3 sm:p-4"
       onClick={onClose}
     >
       <div
-        className="bg-paper rounded-3xl max-w-4xl w-full max-h-[90vh] flex flex-col shadow-2xl border border-ink/20 overflow-hidden animate-fade-in"
+        className="bg-paper rounded-2xl sm:rounded-3xl max-w-4xl w-full max-h-[92vh] sm:max-h-[90vh] flex flex-col shadow-2xl border border-ink/20 overflow-hidden animate-fade-in"
         onClick={(e) => e.stopPropagation()}
       >
         {/* Modal Header */}
-        <div className="flex items-center justify-between px-6 py-4 border-b border-ink/10 bg-white">
-          <div className="min-w-0 pr-4">
-            <div className="flex items-center gap-2.5">
-              <span className="text-[11px] uppercase tracking-wider px-2 py-0.5 rounded bg-forest-50 text-forest-800 font-semibold border border-forest-200">
+        <div className="flex items-center justify-between px-4 py-3 sm:px-6 sm:py-4 border-b border-ink/10 bg-white gap-3">
+          <div className="min-w-0 pr-2 sm:pr-4">
+            <div className="flex flex-wrap items-center gap-1.5 sm:gap-2.5">
+              <span className="text-[10px] sm:text-[11px] uppercase tracking-wider px-2 py-0.5 rounded bg-forest-50 text-forest-800 font-semibold border border-forest-200">
                 {file.categoryLabel}
               </span>
               <span
-                className={`text-[11px] uppercase px-2 py-0.5 rounded font-semibold ${
+                className={`text-[10px] sm:text-[11px] uppercase px-2 py-0.5 rounded font-semibold ${
                   file.verificationStatus === 'verified'
                     ? 'bg-forest-100 text-forest-800'
                     : file.verificationStatus === 'rejected'
@@ -49,7 +49,7 @@ export function DocumentViewerModal({
                 {file.verificationStatus === 'verified' ? 'Verified' : 'Pending Audit'}
               </span>
             </div>
-            <h3 className="text-lg font-bold text-ink truncate mt-1">{file.name}</h3>
+            <h3 className="text-base sm:text-lg font-bold text-ink truncate mt-1">{file.name}</h3>
           </div>
 
           <div className="flex items-center gap-2 shrink-0">
@@ -57,9 +57,9 @@ export function DocumentViewerModal({
               <a
                 href={file.dataUrl}
                 download={file.name}
-                className="px-3.5 py-1.5 rounded-lg border border-ink/15 text-xs font-semibold text-ink hover:bg-paper-100 transition-colors"
+                className="hidden sm:inline-block px-3.5 py-1.5 rounded-lg border border-ink/15 text-xs font-semibold text-ink hover:bg-paper-100 transition-colors"
               >
-                Download File ↓
+                Download ↓
               </a>
             )}
             <button
@@ -73,7 +73,7 @@ export function DocumentViewerModal({
         </div>
 
         {/* Document Content View */}
-        <div className="flex-1 overflow-auto p-6 bg-paper-100 flex items-center justify-center min-h-[350px]">
+        <div className="flex-1 overflow-auto p-3 sm:p-6 bg-paper-100 flex items-center justify-center min-h-[280px] sm:min-h-[350px]">
           {isImage ? (
             <div className="relative max-w-full max-h-[60vh] rounded-xl overflow-hidden shadow border border-ink/10 bg-white">
               <img

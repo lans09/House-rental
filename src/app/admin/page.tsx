@@ -13,11 +13,14 @@ import {
   ViewingRequest,
   UploadedFileRecord,
   FileVerificationStatus,
+  SupportTicketRecord,
 } from '@/lib/admin-store';
 import { useAuth } from '@/context/AuthContext';
 import { DocumentViewerModal } from '@/components/DocumentViewerModal';
+import { AmbientAlertPill } from '@/components/AmbientAlertPill';
+import { memberAllowsEmailCategory, pushInAppNotification } from '@/lib/notifications';
 
-type DeskSection = 'overview' | 'properties' | 'members' | 'viewings';
+type DeskSection = 'overview' | 'properties' | 'members' | 'viewings' | 'support';
 
 const SAMPLE_IMAGES = [
   '/images/enugu-flagship-mansion.jpg',
@@ -40,6 +43,12 @@ function AdminDeskContent() {
   const [catalogue, setCatalogue] = useState<CatalogueItem[]>([]);
   const [members, setMembers] = useState<MemberRecord[]>([]);
   const [viewings, setViewings] = useState<ViewingRequest[]>([]);
+  const [supportTickets, setSupportTickets] = useState<SupportTicketRecord[]>([]);
+  const [supportFilter, setSupportFilter] = useState<'all' | 'open' | 'violation_report' | 'replied'>('all');
+  const [replyDrafts, setReplyDrafts] = useState<Record<string, string>>({});
+  const [replyingTicketId, setReplyingTicketId] = useState<string | null>(null);
+  const [serverAdminChecked, setServerAdminChecked] = useState(false);
+  const [serverAdminAuthed, setServerAdminAuthed] = useState(false);
 
   // Filters
   const [propFilter, setPropFilter] = useState<'all' | CatalogueStatus>('all');
@@ -60,6 +69,13 @@ function AdminDeskContent() {
 
   // Document Lightbox State
   const [adminViewerDoc, setAdminViewerDoc] = useState<UploadedFileRecord | null>(null);
+  const [adminPhotoLightboxIdx, setAdminPhotoLightboxIdx] = useState<number | null>(null);
+
+  // Admin Access Gate State
+  const [adminLoginEmail, setAdminLoginEmail] = useState('admin@myrentnest.com');
+  const [adminLoginPasscode, setAdminLoginPasscode] = useState('');
+  const [adminLoginError, setAdminLoginError] = useState<string | null>(null);
+  const [adminLoggingIn, setAdminLoggingIn] = useState(false);
 
   const handleInspectPropertyDoc = (docTitle: string, index: number) => {
     if (!reviewingProperty) return;
@@ -92,9 +108,53 @@ function AdminDeskContent() {
     notes?: string
   ) => {
     if (reviewingProperty) {
+      const targetDoc = (reviewingProperty.attachedFiles || []).find((f) => f.id === fileId);
       HouseOneStore.updateFileVerification(reviewingProperty.id, fileId, status, notes);
       const updated = HouseOneStore.getCatalogueItemBySlug(reviewingProperty.slug);
       if (updated) setReviewingProperty(updated);
+
+      if (reviewingProperty.ownerEmail && targetDoc) {
+        const ownerMember = members.find(
+          (m) => m.email.toLowerCase() === reviewingProperty.ownerEmail?.toLowerCase()
+        );
+        pushInAppNotification({
+          recipientEmail: reviewingProperty.ownerEmail,
+          recipientRole: 'owner',
+          eventType: 'document_review_update',
+          category: 'verification',
+          priority: status === 'verified' ? 'normal' : 'urgent',
+          title:
+            status === 'verified'
+              ? `Document verified: ${targetDoc.name}`
+              : `Clarification needed: ${targetDoc.name}`,
+          message:
+            notes ||
+            `Compliance marked ${targetDoc.name} on "${reviewingProperty.title}" as ${status.replace('_', ' ')}.`,
+          href: '/list-property',
+          toast: {
+            title: `Document marked ${status.replace('_', ' ')}`,
+            message: `${targetDoc.name} · owner notified.`,
+            tone: status === 'verified' ? 'success' : 'warning',
+          },
+        });
+
+        if (memberAllowsEmailCategory(ownerMember, 'listing')) {
+          fetch('/api/notifications/email', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+              to: reviewingProperty.ownerEmail,
+              type: 'document_review_update',
+              data: {
+                title: reviewingProperty.title,
+                fileName: targetDoc.name,
+                status,
+                note: notes || '',
+              },
+            }),
+          }).catch(() => {});
+        }
+      }
     }
   };
 
@@ -104,11 +164,12 @@ function AdminDeskContent() {
   const [newPurpose, setNewPurpose] = useState<'rent' | 'sale'>('rent');
   const [newType, setNewType] = useState<CatalogueItem['propertyType']>('duplex');
   const [newState, setNewState] = useState('Enugu');
-  const [newArea, setNewArea] = useState('Independence Layout');
+  const [newArea, setNewArea] = useState('Enugu North');
   const [newAddress, setNewAddress] = useState('');
   const [newPrice, setNewPrice] = useState('4500000');
   const [newCaution, setNewCaution] = useState('400000');
   const [newService, setNewService] = useState('500000');
+  const [newLegalFee, setNewLegalFee] = useState('10');
   const [newBeds, setNewBeds] = useState('4');
   const [newBaths, setNewBaths] = useState('4');
   const [newOwner, setNewOwner] = useState('Direct Landlord Mandate');
@@ -118,6 +179,7 @@ function AdminDeskContent() {
     setCatalogue(HouseOneStore.getCatalogue());
     setMembers(HouseOneStore.getMembers());
     setViewings(HouseOneStore.getViewings());
+    setSupportTickets(HouseOneStore.getSupportTickets());
   };
 
   useEffect(() => {
@@ -126,6 +188,18 @@ function AdminDeskContent() {
     if (tabParam === 'users' || tabParam === 'members') setSection('members');
     if (tabParam === 'properties') setSection('properties');
     if (tabParam === 'viewings') setSection('viewings');
+    if (tabParam === 'support') setSection('support');
+
+    fetch('/api/auth')
+      .then((res) => (res.ok ? res.json() : { authenticatedAdmin: false }))
+      .then((data) => {
+        setServerAdminAuthed(Boolean(data?.authenticatedAdmin));
+        setServerAdminChecked(true);
+      })
+      .catch(() => {
+        setServerAdminAuthed(false);
+        setServerAdminChecked(true);
+      });
 
     const onUpdate = () => syncData();
     window.addEventListener('houseone-store-updated', onUpdate);
@@ -146,6 +220,7 @@ function AdminDeskContent() {
     notes?: string,
     overridePrice?: number
   ) => {
+    const targetItem = catalogue.find((item) => item.id === id);
     const next = catalogue.map((item) => {
       if (item.id !== id) return item;
       return {
@@ -159,6 +234,103 @@ function AdminDeskContent() {
     setCatalogue(next);
     if (reviewingProperty && reviewingProperty.id === id) {
       setReviewingProperty(null);
+    }
+
+    if (targetItem?.ownerEmail) {
+      const ownerMember = members.find(
+        (m) => m.email.toLowerCase() === targetItem.ownerEmail?.toLowerCase()
+      );
+      pushInAppNotification({
+        recipientEmail: targetItem.ownerEmail,
+        recipientRole: 'owner',
+        eventType: 'listing_status_update',
+        category: 'listing',
+        priority: status === 'published' ? 'important' : 'normal',
+        title:
+          status === 'published'
+            ? `Approved & live: ${targetItem.title}`
+            : `Review update: ${targetItem.title}`,
+        message:
+          notes ||
+          (status === 'published'
+            ? 'Your direct mandate passed compliance audit and is visible to seekers.'
+            : `Listing status changed to ${status}.`),
+        href: status === 'published' ? `/properties/${targetItem.slug}` : '/list-property',
+        toast: {
+          title: `Listing ${status}`,
+          message: `"${targetItem.title}" updated.`,
+          tone: status === 'published' ? 'success' : 'info',
+        },
+      });
+
+      if (memberAllowsEmailCategory(ownerMember, 'listing')) {
+        fetch('/api/notifications/email', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            to: targetItem.ownerEmail,
+            type: 'listing_status_update',
+            data: {
+              title: targetItem.title,
+              slug: targetItem.slug,
+              status,
+              note: notes || '',
+            },
+          }),
+        }).catch(() => {});
+      }
+    } else {
+      HouseOneStore.emitToast({
+        title: `Listing ${status}`,
+        message: `"${targetItem?.title || id}" updated.`,
+        tone: status === 'published' ? 'success' : 'info',
+      });
+    }
+
+    // Notify seekers who saved this listing if price or availability changed
+    if (
+      targetItem &&
+      ((overridePrice !== undefined && !isNaN(overridePrice) && overridePrice !== targetItem.price) ||
+        status === 'unpublished')
+    ) {
+      const nextPrice =
+        overridePrice !== undefined && !isNaN(overridePrice) ? overridePrice : targetItem.price;
+      const changeSummary =
+        status === 'unpublished'
+          ? 'This shortlisted rental was temporarily paused or marked unavailable.'
+          : `Locked annual rent updated from ₦${targetItem.price.toLocaleString()} to ₦${nextPrice.toLocaleString()}.`;
+
+      members
+        .filter((m) => (m.savedProperties || []).includes(targetItem.slug))
+        .forEach((seeker) => {
+          pushInAppNotification({
+            recipientEmail: seeker.email,
+            recipientRole: 'seeker',
+            eventType: 'saved_property_updated',
+            category: 'saved_match',
+            priority: 'normal',
+            title: `Saved home update: ${targetItem.title}`,
+            message: changeSummary,
+            href: `/properties/${targetItem.slug}`,
+          });
+
+          if (memberAllowsEmailCategory(seeker, 'saved_match')) {
+            fetch('/api/notifications/email', {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify({
+                to: seeker.email,
+                type: 'saved_property_updated',
+                data: {
+                  title: targetItem.title,
+                  slug: targetItem.slug,
+                  rentPrice: nextPrice,
+                  changeSummary,
+                },
+              }),
+            }).catch(() => {});
+          }
+        });
     }
   };
 
@@ -205,15 +377,15 @@ function AdminDeskContent() {
           ? 'Detached Mansion'
           : 'Duplex',
       state: newState,
-      lga: `${newState} Central`,
-      area: newArea.trim() || 'GRA',
+      lga: newArea.trim() || `${newState} Central`,
+      area: newArea.trim() || `${newState} Central`,
       address: newAddress.trim() || `${newArea}, ${newState}`,
-      landmark: `Central ${newArea} Axis`,
+      landmark: '',
       price: Number(newPrice) || 4500000,
       serviceCharge: Number(newService) || 0,
       cautionFee: Number(newCaution) || 0,
-      legalFeePct: 10,
-      agencyFeePct: 10,
+      legalFeePct: Number(newLegalFee) || 0,
+      agencyFeePct: 0,
       bedrooms: Number(newBeds) || 4,
       bathrooms: Number(newBaths) || 4,
       toilets: (Number(newBaths) || 4) + 1,
@@ -253,11 +425,47 @@ function AdminDeskContent() {
 
   // Member Actions
   const updateMemberStatus = (id: string, status: MemberRecord['status']) => {
+    const targetMember = members.find((m) => m.id === id);
     const next = members.map((m) => (m.id === id ? { ...m, status } : m));
     HouseOneStore.saveMembers(next);
     setMembers(next);
     if (reviewingMember && reviewingMember.id === id) {
       setReviewingMember(next.find((m) => m.id === id) || null);
+    }
+    if (targetMember?.email) {
+      pushInAppNotification({
+        recipientEmail: targetMember.email,
+        recipientRole: targetMember.role,
+        eventType: 'account_status_update',
+        category: 'security',
+        priority: status === 'suspended' ? 'urgent' : 'normal',
+        title:
+          status === 'suspended'
+            ? 'Account suspended pending review'
+            : 'Account verified & active',
+        message:
+          targetMember.adminAuditNotes ||
+          `Compliance updated your account standing to ${status}.`,
+        href: '/profile',
+        toast: {
+          title: `User status: ${status}`,
+          message: `${targetMember.firstName} ${targetMember.lastName} notified.`,
+          tone: status === 'suspended' ? 'warning' : 'success',
+        },
+      });
+      fetch('/api/notifications/email', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          to: targetMember.email,
+          type: 'account_status_update',
+          data: {
+            name: `${targetMember.firstName} ${targetMember.lastName}`.trim(),
+            status,
+            note: targetMember.adminAuditNotes || '',
+          },
+        }),
+      }).catch(() => {});
     }
   };
 
@@ -281,26 +489,160 @@ function AdminDeskContent() {
 
   // Viewing Actions
   const updateViewingStatus = (id: string, status: ViewingRequest['status']) => {
+    const targetViewing = viewings.find((v) => v.id === id);
     const next = viewings.map((v) => (v.id === id ? { ...v, status } : v));
     HouseOneStore.saveViewings(next);
     setViewings(next);
+
+    if (targetViewing && (status === 'confirmed' || status === 'completed' || status === 'declined')) {
+      if (targetViewing.seekerEmail) {
+        pushInAppNotification({
+          recipientEmail: targetViewing.seekerEmail,
+          recipientRole: 'seeker',
+          eventType: 'viewing_status_update',
+          category: 'viewing',
+          priority: status === 'confirmed' ? 'important' : 'normal',
+          title:
+            status === 'confirmed'
+              ? `Viewing confirmed: ${targetViewing.propertyTitle}`
+              : `Viewing ${status}: ${targetViewing.propertyTitle}`,
+          message: `${targetViewing.proposedDate} (${targetViewing.timeSlot}) · ₦0 viewing fee.`,
+          href: '/dashboard',
+          toast: {
+            title: `Viewing marked ${status}`,
+            message: `${targetViewing.seekerName} notified.`,
+            tone: 'success',
+          },
+        });
+      }
+
+      fetch('/api/viewings/status', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          bookingId: targetViewing.id,
+          propertyTitle: targetViewing.propertyTitle,
+          seekerName: targetViewing.seekerName,
+          seekerEmail: targetViewing.seekerEmail,
+          proposedDate: targetViewing.proposedDate,
+          timeSlot: targetViewing.timeSlot,
+          status,
+          note: targetViewing.ownerResponseNote || '',
+        }),
+      }).catch(() => {});
+
+      // Post-inspection availability check for property owner
+      if (status === 'completed') {
+        const listing = catalogue.find((c) => c.slug === targetViewing.propertySlug);
+        if (listing?.ownerEmail) {
+          pushInAppNotification({
+            recipientEmail: listing.ownerEmail,
+            recipientRole: 'owner',
+            eventType: 'listing_availability_check',
+            category: 'listing',
+            priority: 'normal',
+            title: `Post-inspection check: ${listing.title}`,
+            message: 'Still available or now let? Keep your listing status accurate in Dashboard.',
+            href: '/dashboard',
+          });
+          fetch('/api/notifications/email', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+              to: listing.ownerEmail,
+              type: 'listing_availability_check',
+              data: {
+                propertyTitle: listing.title,
+                ownerName: listing.ownerName,
+              },
+            }),
+          }).catch(() => {});
+        }
+      }
+    }
   };
 
-  const signInAsAdmin = () => {
-    const adminMember =
-      members.find((m) => m.role === 'admin') || {
-        id: 'mem-1',
-        firstName: 'Chukwudi',
-        lastName: 'Nnamani',
-        email: 'admin@houseone.ng',
-        phone: '+234 803 100 0001',
-        role: 'admin' as const,
-        businessName: 'HouseOne Desk',
-        city: 'Enugu',
-        status: 'active' as const,
-        joinedAt: '2026-09-01',
-      };
-    signIn(adminMember);
+  const handleAdminAuthSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setAdminLoginError(null);
+    setAdminLoggingIn(true);
+    try {
+      const res = await fetch('/api/auth', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          action: 'admin-login',
+          email: adminLoginEmail.trim().toLowerCase(),
+          password: adminLoginPasscode,
+        }),
+      });
+      const payload = await res.json();
+      if (!res.ok || !payload.success || !payload.member) {
+        setAdminLoginError(payload.error || 'Invalid compliance credentials.');
+        setAdminLoggingIn(false);
+        return;
+      }
+      signIn(payload.member);
+      setServerAdminAuthed(true);
+      setServerAdminChecked(true);
+      setAdminLoggingIn(false);
+    } catch {
+      setAdminLoginError('Authentication request failed. Please try again.');
+      setAdminLoggingIn(false);
+    }
+  };
+
+  const handleSendSupportReply = async (
+    ticket: SupportTicketRecord,
+    targetStatus: 'replied' | 'resolved' = 'replied'
+  ) => {
+    const replyText = (replyDrafts[ticket.id] || '').trim();
+    if (!replyText) return;
+    setReplyingTicketId(ticket.id);
+
+    try {
+      await fetch('/api/support/reply', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          ticketId: ticket.id,
+          senderEmail: ticket.senderEmail,
+          topic: ticket.topic,
+          replyMessage: replyText,
+          status: targetStatus,
+        }),
+      });
+    } catch {
+      // fallback smoothly
+    }
+
+    const officerName = user ? `${user.firstName} ${user.lastName}`.trim() : 'MyRentNest Compliance Desk';
+    HouseOneStore.replyToSupportTicket(ticket.id, replyText, targetStatus, officerName);
+    setSupportTickets(HouseOneStore.getSupportTickets());
+
+    if (ticket.senderEmail) {
+      pushInAppNotification({
+        recipientEmail: ticket.senderEmail,
+        recipientRole: 'all',
+        eventType: 'support_ticket_update',
+        category: 'support',
+        priority: 'important',
+        title: `Reply on ticket #${ticket.id}: ${ticket.topic}`,
+        message: replyText,
+        href: '/support',
+      });
+    }
+
+    HouseOneStore.emitToast({
+      title: `Reply sent for #${ticket.id}`,
+      message: ticket.senderEmail
+        ? `User notified at ${ticket.senderEmail} and via in-app bell.`
+        : 'Ticket updated in Support Inbox.',
+      tone: 'success',
+    });
+
+    setReplyDrafts((prev) => ({ ...prev, [ticket.id]: '' }));
+    setReplyingTicketId(null);
   };
 
   const publishedCount = catalogue.filter((c) => c.status === 'published').length;
@@ -337,27 +679,98 @@ function AdminDeskContent() {
     return true;
   });
 
-  return (
-    <div className="bg-paper min-h-screen text-ink pb-24">
-      {/* Subtle Session Banner if not signed in as Admin */}
-      {(!user || user.role !== 'admin') && (
-        <div className="border-b border-ink/10 bg-paper-100">
-          <div className="container-x py-2.5 flex flex-wrap items-center justify-between gap-3 text-[13px]">
-            <span className="text-ink-600">
-              {user
-                ? `Signed in as ${user.firstName} ${user.lastName} (${user.role}).`
-                : 'Viewing Admin Desk in preview mode.'}
+  const openSupportTicketsCount = supportTickets.filter((t) => t.status === 'open').length;
+
+  const filteredSupportTickets = supportTickets.filter((t) => {
+    if (supportFilter === 'open') return t.status === 'open';
+    if (supportFilter === 'violation_report') return t.kind === 'violation_report';
+    if (supportFilter === 'replied') return t.status === 'replied' || t.status === 'resolved';
+    return true;
+  });
+
+  if (!serverAdminChecked) {
+    return (
+      <div className="bg-paper min-h-[75vh] flex items-center justify-center text-xs font-mono uppercase tracking-widest text-ink-600">
+        Verifying compliance credentials...
+      </div>
+    );
+  }
+
+  if (!user || user.role !== 'admin' || !serverAdminAuthed) {
+    return (
+      <div className="bg-paper min-h-[85vh] flex items-center justify-center px-4 py-16 text-ink">
+        <div className="max-w-md w-full rounded-[28px] bg-white border border-ink/10 p-8 sm:p-10 shadow-[0_20px_50px_-28px_rgba(22,20,15,0.16)] space-y-6">
+          <div className="space-y-2 border-b border-ink/10 pb-5">
+            <span className="inline-block font-mono text-[11px] uppercase tracking-[0.18em] text-forest-700 font-semibold">
+              Restricted Compliance Desk
             </span>
+            <h1 className="font-serif text-3xl text-ink tracking-tight">
+              Admin verification required
+            </h1>
+            <p className="text-[13px] text-ink-600 leading-relaxed">
+              This desk is restricted to authorized MyRentNest compliance officers. Standard landlord and seeker accounts cannot access administrative approvals.
+            </p>
+          </div>
+
+          <form onSubmit={handleAdminAuthSubmit} className="space-y-4">
+            <div>
+              <label className="block text-[13px] font-semibold text-ink mb-1.5">
+                Officer email
+              </label>
+              <input
+                type="email"
+                required
+                value={adminLoginEmail}
+                onChange={(e) => setAdminLoginEmail(e.target.value)}
+                placeholder="admin@myrentnest.com"
+                className="w-full px-4 py-3 bg-paper border border-ink/12 rounded-xl text-[15px] text-ink focus:outline-none focus:border-ink"
+              />
+            </div>
+
+            <div>
+              <label className="block text-[13px] font-semibold text-ink mb-1.5">
+                Compliance passcode
+              </label>
+              <input
+                type="password"
+                required
+                value={adminLoginPasscode}
+                onChange={(e) => setAdminLoginPasscode(e.target.value)}
+                placeholder="Enter admin password"
+                className="w-full px-4 py-3 bg-paper border border-ink/12 rounded-xl text-[15px] text-ink focus:outline-none focus:border-ink"
+              />
+            </div>
+
+            {adminLoginError && (
+              <div className="rounded-xl bg-amber-50 border border-amber-300 px-4 py-2.5 text-[13px] text-ink">
+                {adminLoginError}
+              </div>
+            )}
+
             <button
-              type="button"
-              onClick={signInAsAdmin}
-              className="font-semibold text-ink underline decoration-amber-400 decoration-2 underline-offset-4 hover:decoration-ink cursor-pointer"
+              type="submit"
+              disabled={adminLoggingIn}
+              className="w-full rounded-full bg-ink px-6 py-3.5 text-[14px] font-semibold text-white hover:bg-forest-900 disabled:opacity-50 transition-colors cursor-pointer"
             >
-              Switch to Admin session (Chukwudi Nnamani) →
+              {adminLoggingIn ? 'Verifying officer...' : 'Unlock Compliance Desk →'}
             </button>
+          </form>
+
+          <div className="pt-2 text-center">
+            <Link
+              href="/properties"
+              className="text-[13px] font-medium text-ink-600 hover:text-ink underline"
+            >
+              ← Return to verified rentals catalogue
+            </Link>
           </div>
         </div>
-      )}
+      </div>
+    );
+  }
+
+  return (
+    <div className="bg-paper min-h-screen text-ink pb-24">
 
       {/* Editorial Header */}
       <section className="container-x pt-8 sm:pt-12 pb-8">
@@ -372,6 +785,14 @@ function AdminDeskContent() {
           </div>
 
           <div className="flex flex-wrap items-center gap-3">
+            <a
+              href="/api/notifications/email/preview?type=listing_submitted"
+              target="_blank"
+              rel="noopener noreferrer"
+              className="rounded-full border border-ink/15 bg-white px-5 py-2.5 text-[14px] font-semibold text-ink transition-colors hover:bg-paper-100"
+            >
+              Email templates
+            </a>
             <Link
               href="/list-property"
               className="rounded-full border border-ink/15 bg-white px-5 py-2.5 text-[14px] font-semibold text-ink transition-colors hover:bg-paper-100"
@@ -387,6 +808,8 @@ function AdminDeskContent() {
             </button>
           </div>
         </div>
+
+        <AmbientAlertPill forceAdmin className="mt-6" />
 
         {/* Clean Hairline Section Navigation */}
         <nav
@@ -405,6 +828,11 @@ function AdminDeskContent() {
               id: 'viewings' as DeskSection,
               label: 'Viewings',
               count: viewings.length,
+            },
+            {
+              id: 'support' as DeskSection,
+              label: 'Support',
+              count: openSupportTicketsCount,
             },
           ].map((tab) => {
             const active = section === tab.id;
@@ -734,13 +1162,17 @@ function AdminDeskContent() {
                           <button
                             type="button"
                             onClick={() => openPropertyReview(item)}
-                            className="shrink-0 overflow-hidden rounded-xl bg-paper-100 cursor-pointer"
+                            className="shrink-0 overflow-hidden rounded-xl bg-paper-100 cursor-pointer h-14 w-20 flex items-center justify-center border border-ink/10"
                           >
-                            <img
-                              src={item.image}
-                              alt={item.title}
-                              className="h-14 w-20 object-cover"
-                            />
+                            {item.image ? (
+                              <img
+                                src={item.image}
+                                alt={item.title}
+                                className="h-14 w-20 object-cover"
+                              />
+                            ) : (
+                              <span className="text-[10px] font-mono text-ink-500">No photo</span>
+                            )}
                           </button>
                           <div>
                             <button
@@ -1093,6 +1525,168 @@ function AdminDeskContent() {
         </section>
       )}
 
+      {/* ───────────── 05. SUPPORT TICKETS & REPLIES ───────────── */}
+      {section === 'support' && (
+        <section className="container-x space-y-6">
+          <div className="flex flex-wrap items-center justify-between gap-4">
+            <div>
+              <h2 className="font-serif text-2xl text-ink">Support Inbox &amp; Violation Reports</h2>
+              <p className="text-[13px] text-ink-600">
+                Reply directly to user enquiries and ₦0 inspection violation reports. Replies dispatch to user email and notification bell.
+              </p>
+            </div>
+            <div className="flex flex-wrap gap-2 text-xs font-semibold">
+              {[
+                { id: 'all' as const, label: `All (${supportTickets.length})` },
+                { id: 'open' as const, label: `Open (${openSupportTicketsCount})` },
+                {
+                  id: 'violation_report' as const,
+                  label: `Violations (${supportTickets.filter((t) => t.kind === 'violation_report').length})`,
+                },
+                {
+                  id: 'replied' as const,
+                  label: `Replied (${supportTickets.filter((t) => t.status !== 'open').length})`,
+                },
+              ].map((f) => (
+                <button
+                  key={f.id}
+                  type="button"
+                  onClick={() => setSupportFilter(f.id)}
+                  className={`px-3.5 py-1.5 rounded-full border cursor-pointer transition-colors ${
+                    supportFilter === f.id
+                      ? 'bg-ink text-white border-ink'
+                      : 'bg-white text-ink-600 border-ink/15 hover:text-ink'
+                  }`}
+                >
+                  {f.label}
+                </button>
+              ))}
+            </div>
+          </div>
+
+          {filteredSupportTickets.length === 0 ? (
+            <div className="rounded-3xl bg-white border border-ink/10 p-10 text-center text-sm text-ink-600">
+              No support tickets in this view.
+            </div>
+          ) : (
+            <div className="space-y-4">
+              {filteredSupportTickets.map((ticket) => (
+                <div
+                  key={ticket.id}
+                  className="rounded-3xl bg-white border border-ink/10 p-6 space-y-4"
+                >
+                  <div className="flex flex-wrap items-start justify-between gap-3">
+                    <div className="space-y-1">
+                      <div className="flex flex-wrap items-center gap-2">
+                        <span className="font-mono text-xs font-bold text-ink">#{ticket.id}</span>
+                        <span
+                          className={`text-[10px] font-bold uppercase tracking-wider px-2.5 py-0.5 rounded-full ${
+                            ticket.kind === 'violation_report'
+                              ? 'bg-red-50 text-red-800 border border-red-200'
+                              : 'bg-paper-100 text-ink border border-ink/15'
+                          }`}
+                        >
+                          {ticket.kind === 'violation_report' ? '₦0 Fee Violation' : 'Enquiry'}
+                        </span>
+                        <span
+                          className={`text-[10px] font-bold uppercase tracking-wider px-2.5 py-0.5 rounded-full ${
+                            ticket.status === 'open'
+                              ? 'bg-amber-50 text-amber-900 border border-amber-200'
+                              : 'bg-forest-50 text-forest-800 border border-forest-200'
+                          }`}
+                        >
+                          {ticket.status}
+                        </span>
+                      </div>
+                      <h3 className="font-serif text-xl text-ink">{ticket.topic}</h3>
+                      <p className="text-xs text-ink-600">
+                        From: <strong className="text-ink">{ticket.senderName || 'User'}</strong>
+                        {ticket.senderEmail ? ` · ${ticket.senderEmail}` : ''}
+                        {ticket.senderPhone ? ` · ${ticket.senderPhone}` : ''}
+                      </p>
+                    </div>
+                    <span className="text-[11px] font-mono text-ink-600">
+                      {ticket.createdAt.slice(0, 10)}
+                    </span>
+                  </div>
+
+                  <p className="text-[14px] text-ink-800 leading-relaxed bg-paper p-4 rounded-2xl border border-ink/10">
+                    {ticket.message}
+                  </p>
+
+                  {ticket.kind === 'violation_report' && (
+                    <div className="flex flex-wrap gap-4 text-xs text-ink-600">
+                      {ticket.propertyAddress && (
+                        <span>
+                          <strong className="text-ink">Property:</strong> {ticket.propertyAddress}
+                        </span>
+                      )}
+                      {ticket.agentNameOrPhone && (
+                        <span>
+                          <strong className="text-ink">Reported Party:</strong> {ticket.agentNameOrPhone}
+                        </span>
+                      )}
+                      {ticket.amountDemanded && (
+                        <span>
+                          <strong className="text-ink">Demanded:</strong> {ticket.amountDemanded}
+                        </span>
+                      )}
+                    </div>
+                  )}
+
+                  {ticket.adminReply && (
+                    <div className="p-4 rounded-2xl bg-forest-50 border border-forest-200 text-xs text-forest-950 space-y-1">
+                      <p className="font-bold uppercase tracking-wider text-[10px] text-forest-800">
+                        Sent Reply · {ticket.repliedBy || 'Compliance Desk'}
+                      </p>
+                      <p className="leading-relaxed">{ticket.adminReply}</p>
+                    </div>
+                  )}
+
+                  <div className="pt-2 space-y-2.5">
+                    <textarea
+                      rows={2}
+                      value={replyDrafts[ticket.id] || ''}
+                      onChange={(e) =>
+                        setReplyDrafts((prev) => ({ ...prev, [ticket.id]: e.target.value }))
+                      }
+                      placeholder={
+                        ticket.senderEmail
+                          ? `Write official reply to ${ticket.senderEmail}...`
+                          : 'Write compliance resolution note...'
+                      }
+                      className="w-full px-4 py-2.5 bg-paper border border-ink/12 rounded-xl text-sm text-ink focus:outline-none focus:border-ink"
+                    />
+                    <div className="flex flex-wrap items-center gap-2.5">
+                      <button
+                        type="button"
+                        disabled={
+                          replyingTicketId === ticket.id || !(replyDrafts[ticket.id] || '').trim()
+                        }
+                        onClick={() => handleSendSupportReply(ticket, 'replied')}
+                        className="px-4 py-2 rounded-full bg-forest-800 text-white text-xs font-semibold hover:bg-ink transition-colors cursor-pointer disabled:opacity-50"
+                      >
+                        {replyingTicketId === ticket.id ? 'Sending...' : 'Send Reply to User'}
+                      </button>
+                      <button
+                        type="button"
+                        disabled={
+                          replyingTicketId === ticket.id || !(replyDrafts[ticket.id] || '').trim()
+                        }
+                        onClick={() => handleSendSupportReply(ticket, 'resolved')}
+                        className="px-4 py-2 rounded-full border border-ink/15 bg-white text-ink text-xs font-semibold hover:bg-paper-100 transition-colors cursor-pointer disabled:opacity-50"
+                      >
+                        Reply &amp; Mark Resolved
+                      </button>
+                    </div>
+                  </div>
+                </div>
+              ))}
+            </div>
+          )}
+        </section>
+      )}
+
       {/* ───────────── PROPERTY REVIEW DOSSIER SHEET (MODAL) ───────────── */}
       {reviewingProperty && (
         <div
@@ -1131,8 +1725,9 @@ function AdminDeskContent() {
                   {reviewingProperty.title}
                 </h2>
                 <p className="mt-1 text-[14px] text-ink-600">
-                  {reviewingProperty.address}, {reviewingProperty.area},{' '}
-                  {reviewingProperty.state} ({reviewingProperty.landmark})
+                  {reviewingProperty.address}, {reviewingProperty.lga || reviewingProperty.area},{' '}
+                  {reviewingProperty.state}
+                  {reviewingProperty.landmark ? ` (${reviewingProperty.landmark})` : ''}
                 </p>
               </div>
 
@@ -1159,14 +1754,51 @@ function AdminDeskContent() {
               <div className="space-y-6">
                 <div className="space-y-2.5">
                   <div className="relative aspect-[16/10] w-full overflow-hidden rounded-2xl bg-paper-100 border border-ink/10">
-                    <img
-                      src={
-                        reviewingProperty.images[reviewImgIdx] ||
-                        reviewingProperty.image
-                      }
-                      alt={reviewingProperty.title}
-                      className="h-full w-full object-cover"
-                    />
+                    {(reviewingProperty.images[reviewImgIdx] || reviewingProperty.image) ? (
+                      <button
+                        type="button"
+                        onClick={() => setAdminPhotoLightboxIdx(reviewImgIdx)}
+                        className="w-full h-full block cursor-zoom-in focus:outline-none"
+                        aria-label="Open full photo view"
+                      >
+                        <img
+                          src={
+                            reviewingProperty.images[reviewImgIdx] ||
+                            reviewingProperty.image
+                          }
+                          alt={reviewingProperty.title}
+                          className="h-full w-full object-cover"
+                        />
+                      </button>
+                    ) : (
+                      <div className="h-full w-full flex items-center justify-center text-xs text-ink-600">
+                        No photos submitted with this dossier
+                      </div>
+                    )}
+
+                    {/* Indicative Top Segmented Bar (▬ ▬ ▬ ▬) */}
+                    {reviewingProperty.images.length > 1 && (
+                      <div className="absolute top-2.5 inset-x-3 z-20 flex items-center gap-1.5">
+                        {reviewingProperty.images.map((_, i) => (
+                          <button
+                            key={i}
+                            type="button"
+                            onClick={() => setReviewImgIdx(i)}
+                            aria-label={`Show photo ${i + 1}`}
+                            className="relative flex-1 py-1 cursor-pointer focus:outline-none"
+                          >
+                            <div
+                              className={`h-1.5 rounded-full transition-all duration-300 ${
+                                reviewImgIdx === i
+                                  ? 'bg-white shadow-[0_1px_5px_rgba(0,0,0,0.8)] ring-1 ring-black/20'
+                                  : 'bg-white/40 hover:bg-white/80 backdrop-blur-xs'
+                              }`}
+                            />
+                          </button>
+                        ))}
+                      </div>
+                    )}
+
                     <span className="absolute bottom-3 left-3 rounded-full bg-ink/80 px-3 py-1 text-[12px] text-white">
                       Photo {reviewImgIdx + 1} of{' '}
                       {Math.max(1, reviewingProperty.images.length)}
@@ -1263,7 +1895,11 @@ function AdminDeskContent() {
                         <div className="p-2.5 rounded-xl bg-white border border-forest-100">
                           <span className="text-ink-600 block text-[11px]">Power & Metering</span>
                           <span className="font-semibold text-forest-900">{reviewingProperty.powerSpecs.meterType}</span>
-                          <span className="text-[11px] text-ink-600 block">{reviewingProperty.powerSpecs.band} · {reviewingProperty.powerSpecs.backup}</span>
+                          <span className="text-[11px] text-ink-600 block">
+                            {[reviewingProperty.powerSpecs.band, reviewingProperty.powerSpecs.backup]
+                              .filter(Boolean)
+                              .join(' · ') || 'Verify on site'}
+                          </span>
                         </div>
                       )}
                       {reviewingProperty.waterSpecs && (
@@ -1320,31 +1956,45 @@ function AdminDeskContent() {
                         <div className="flex justify-between py-2.5">
                           <dt className="text-white/70">Service charge</dt>
                           <dd className="font-medium tabular-nums">
-                            {formatNaira(reviewingProperty.serviceCharge)}
+                            {formatNaira(reviewingProperty.serviceCharge || 0)}
                           </dd>
                         </div>
                         <div className="flex justify-between py-2.5">
                           <dt className="text-white/70">Refundable caution</dt>
                           <dd className="font-medium tabular-nums">
-                            {formatNaira(reviewingProperty.cautionFee)}
+                            {formatNaira(reviewingProperty.cautionFee || 0)}
                           </dd>
                         </div>
                         <div className="flex justify-between py-2.5">
                           <dt className="text-white/70">
-                            Legal & agency ({reviewingProperty.legalFeePct}% +{' '}
-                            {reviewingProperty.agencyFeePct}%)
+                            Legal documentation ({reviewingProperty.legalFeePct ?? 10}%)
                           </dt>
                           <dd className="font-medium tabular-nums">
                             {formatNaira(
                               Math.round(
                                 ((Number(editedPrice) || reviewingProperty.price) *
-                                  (reviewingProperty.legalFeePct +
-                                    reviewingProperty.agencyFeePct)) /
+                                  (reviewingProperty.legalFeePct ?? 10)) /
                                   100
                               )
                             )}
                           </dd>
                         </div>
+                        {(reviewingProperty.agencyFeePct || 0) > 0 && (
+                          <div className="flex justify-between py-2.5">
+                            <dt className="text-white/70">
+                              Agency facilitation ({reviewingProperty.agencyFeePct}%)
+                            </dt>
+                            <dd className="font-medium tabular-nums">
+                              {formatNaira(
+                                Math.round(
+                                  ((Number(editedPrice) || reviewingProperty.price) *
+                                    (reviewingProperty.agencyFeePct || 0)) /
+                                    100
+                                )
+                              )}
+                            </dd>
+                          </div>
+                        )}
                       </>
                     )}
                     <div className="flex justify-between py-2.5">
@@ -1781,7 +2431,9 @@ function AdminDeskContent() {
 
                   <div className="space-y-2">
                     <a
-                      href={`https://wa.me/${reviewingMember.phone.replace(/\D/g, '')}?text=Hello%20${encodeURIComponent(reviewingMember.firstName)},%20reaching%20out%20from%20HouseOne%20Verification%20Desk.`}
+                      href={`https://wa.me/${reviewingMember.phone.replace(/\D/g, '')}?text=${encodeURIComponent(
+                        `Hello ${reviewingMember.firstName} ${reviewingMember.lastName},\n\nThis is the MyRentNest Compliance & Verification Desk following up on your registered lister dossier (${reviewingMember.city}). Please reply here when available to complete property verification.`
+                      )}`}
                       target="_blank"
                       rel="noopener noreferrer"
                       className="w-full py-2.5 px-4 rounded-xl bg-forest-800 hover:bg-forest-900 text-white font-semibold flex items-center justify-center gap-2 transition-colors cursor-pointer text-center block"
@@ -1893,8 +2545,8 @@ function AdminDeskContent() {
 
       {/* ───────────── ADD NEW PROPERTY MODAL ───────────── */}
       {showNewProperty && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-ink/40 backdrop-blur-sm p-4 overflow-y-auto">
-          <div className="max-w-xl w-full rounded-[28px] bg-white border border-ink/10 p-6 sm:p-10 shadow-2xl space-y-6 my-8">
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-ink/40 backdrop-blur-sm p-3 sm:p-4 overflow-y-auto">
+          <div className="max-w-xl w-full rounded-2xl sm:rounded-[28px] bg-white border border-ink/10 p-5 sm:p-8 md:p-10 shadow-2xl space-y-5 sm:space-y-6 my-4 sm:my-8 max-h-[92vh] overflow-y-auto">
             <div className="flex items-start justify-between border-b border-ink/10 pb-4">
               <div>
                 <p className="text-[12px] font-mono uppercase tracking-wider text-ink-600">
@@ -1924,11 +2576,11 @@ function AdminDeskContent() {
                   value={newTitle}
                   onChange={(e) => setNewTitle(e.target.value)}
                   placeholder="e.g. 4-Bedroom Detached Duplex + BQ"
-                  className="w-full px-4 py-2.5 bg-paper border border-ink/12 rounded-xl text-[15px] text-ink focus:outline-none focus:border-ink"
+                  className="w-full px-4 py-2.5 bg-paper border border-ink/12 rounded-xl text-base sm:text-sm text-ink focus:outline-none focus:border-ink"
                 />
               </div>
 
-              <div className="grid grid-cols-2 gap-4">
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 sm:gap-4">
                 <div>
                   <label className="block text-[13px] font-semibold text-ink mb-1.5">
                     Listing purpose
@@ -1936,7 +2588,7 @@ function AdminDeskContent() {
                   <select
                     value={newPurpose}
                     onChange={(e) => setNewPurpose(e.target.value as 'rent' | 'sale')}
-                    className="w-full px-4 py-2.5 bg-paper border border-ink/12 rounded-xl text-[15px] text-ink"
+                    className="w-full px-4 py-2.5 bg-paper border border-ink/12 rounded-xl text-base sm:text-sm text-ink cursor-pointer"
                   >
                     <option value="rent">For rent</option>
                     <option value="sale">For sale</option>
@@ -1952,7 +2604,7 @@ function AdminDeskContent() {
                     onChange={(e) =>
                       setNewType(e.target.value as CatalogueItem['propertyType'])
                     }
-                    className="w-full px-4 py-2.5 bg-paper border border-ink/12 rounded-xl text-[15px] text-ink"
+                    className="w-full px-4 py-2.5 bg-paper border border-ink/12 rounded-xl text-base sm:text-sm text-ink cursor-pointer"
                   >
                     <option value="duplex">Duplex & Terraced</option>
                     <option value="flat_apartment">Flat / Apartment</option>
@@ -1962,7 +2614,7 @@ function AdminDeskContent() {
                 </div>
               </div>
 
-              <div className="grid grid-cols-2 gap-4">
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 sm:gap-4">
                 <div>
                   <label className="block text-[13px] font-semibold text-ink mb-1.5">
                     State / City
@@ -1970,7 +2622,7 @@ function AdminDeskContent() {
                   <select
                     value={newState}
                     onChange={(e) => setNewState(e.target.value)}
-                    className="w-full px-4 py-2.5 bg-paper border border-ink/12 rounded-xl text-[15px] text-ink"
+                    className="w-full px-4 py-2.5 bg-paper border border-ink/12 rounded-xl text-base sm:text-sm text-ink cursor-pointer"
                   >
                     <option value="Enugu">Enugu</option>
                     <option value="Anambra">Anambra (Onitsha / Awka)</option>
@@ -1985,20 +2637,20 @@ function AdminDeskContent() {
 
                 <div>
                   <label className="block text-[13px] font-semibold text-ink mb-1.5">
-                    Neighbourhood / Area
+                    LGA
                   </label>
                   <input
                     type="text"
                     required
                     value={newArea}
                     onChange={(e) => setNewArea(e.target.value)}
-                    placeholder="e.g. Independence Layout"
-                    className="w-full px-4 py-2.5 bg-paper border border-ink/12 rounded-xl text-[15px] text-ink"
+                    placeholder="e.g. Enugu North, Awka South, Owerri Municipal"
+                    className="w-full px-4 py-2.5 bg-paper border border-ink/12 rounded-xl text-base sm:text-sm text-ink"
                   />
                 </div>
               </div>
 
-              <div className="grid grid-cols-3 gap-4">
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 sm:gap-4">
                 <div>
                   <label className="block text-[13px] font-semibold text-ink mb-1.5">
                     Locked price (₦)
@@ -2008,36 +2660,50 @@ function AdminDeskContent() {
                     required
                     value={newPrice}
                     onChange={(e) => setNewPrice(e.target.value)}
-                    className="w-full px-4 py-2.5 bg-paper border border-ink/12 rounded-xl text-[15px] text-ink tabular-nums"
+                    className="w-full px-4 py-2.5 bg-paper border border-ink/12 rounded-xl text-base sm:text-sm text-ink tabular-nums"
                   />
                 </div>
 
                 <div>
                   <label className="block text-[13px] font-semibold text-ink mb-1.5">
-                    Caution fee (₦)
+                    Caution fee (₦) <span className="text-ink-600 font-normal">(optional)</span>
                   </label>
                   <input
                     type="number"
                     value={newCaution}
                     onChange={(e) => setNewCaution(e.target.value)}
-                    className="w-full px-4 py-2.5 bg-paper border border-ink/12 rounded-xl text-[15px] text-ink tabular-nums"
+                    className="w-full px-4 py-2.5 bg-paper border border-ink/12 rounded-xl text-base sm:text-sm text-ink tabular-nums"
                   />
                 </div>
 
                 <div>
                   <label className="block text-[13px] font-semibold text-ink mb-1.5">
-                    Service fee (₦)
+                    Service fee (₦) <span className="text-ink-600 font-normal">(optional)</span>
                   </label>
                   <input
                     type="number"
                     value={newService}
                     onChange={(e) => setNewService(e.target.value)}
-                    className="w-full px-4 py-2.5 bg-paper border border-ink/12 rounded-xl text-[15px] text-ink tabular-nums"
+                    className="w-full px-4 py-2.5 bg-paper border border-ink/12 rounded-xl text-base sm:text-sm text-ink tabular-nums"
+                  />
+                </div>
+
+                <div>
+                  <label className="block text-[13px] font-semibold text-ink mb-1.5">
+                    Legal fee (%)
+                  </label>
+                  <input
+                    type="number"
+                    min={0}
+                    max={25}
+                    value={newLegalFee}
+                    onChange={(e) => setNewLegalFee(e.target.value)}
+                    className="w-full px-4 py-2.5 bg-paper border border-ink/12 rounded-xl text-base sm:text-sm text-ink tabular-nums"
                   />
                 </div>
               </div>
 
-              <div className="grid grid-cols-3 gap-4">
+              <div className="grid grid-cols-2 sm:grid-cols-3 gap-3 sm:gap-4">
                 <div>
                   <label className="block text-[13px] font-semibold text-ink mb-1.5">
                     Bedrooms
@@ -2047,7 +2713,7 @@ function AdminDeskContent() {
                     required
                     value={newBeds}
                     onChange={(e) => setNewBeds(e.target.value)}
-                    className="w-full px-4 py-2.5 bg-paper border border-ink/12 rounded-xl text-[15px] text-ink"
+                    className="w-full px-4 py-2.5 bg-paper border border-ink/12 rounded-xl text-base sm:text-sm text-ink"
                   />
                 </div>
 
@@ -2060,11 +2726,11 @@ function AdminDeskContent() {
                     required
                     value={newBaths}
                     onChange={(e) => setNewBaths(e.target.value)}
-                    className="w-full px-4 py-2.5 bg-paper border border-ink/12 rounded-xl text-[15px] text-ink"
+                    className="w-full px-4 py-2.5 bg-paper border border-ink/12 rounded-xl text-base sm:text-sm text-ink"
                   />
                 </div>
 
-                <div>
+                <div className="col-span-2 sm:col-span-1">
                   <label className="block text-[13px] font-semibold text-ink mb-1.5">
                     Mandate holder
                   </label>
@@ -2073,21 +2739,21 @@ function AdminDeskContent() {
                     required
                     value={newOwner}
                     onChange={(e) => setNewOwner(e.target.value)}
-                    className="w-full px-4 py-2.5 bg-paper border border-ink/12 rounded-xl text-[15px] text-ink"
+                    className="w-full px-4 py-2.5 bg-paper border border-ink/12 rounded-xl text-base sm:text-sm text-ink"
                   />
                 </div>
               </div>
 
               <div>
                 <label className="block text-[13px] font-semibold text-ink mb-1.5">
-                  Property description
+                  Property description <span className="text-ink-600 font-normal">(optional)</span>
                 </label>
                 <textarea
                   rows={3}
                   value={newDescription}
                   onChange={(e) => setNewDescription(e.target.value)}
                   placeholder="Describe power backup, water supply, security, and finishing..."
-                  className="w-full px-4 py-2.5 bg-paper border border-ink/12 rounded-xl text-[14px] text-ink focus:outline-none focus:border-ink"
+                  className="w-full px-4 py-2.5 bg-paper border border-ink/12 rounded-xl text-base sm:text-sm text-ink focus:outline-none focus:border-ink"
                 />
               </div>
 
@@ -2096,17 +2762,17 @@ function AdminDeskContent() {
                 className="my-4 block h-3 w-full text-ink/15"
               />
 
-              <div className="flex items-center justify-end gap-3 pt-1">
+              <div className="flex flex-col sm:flex-row items-center justify-end gap-3 pt-1">
                 <button
                   type="button"
                   onClick={() => setShowNewProperty(false)}
-                  className="rounded-full border border-ink/15 px-5 py-2.5 text-[14px] font-semibold text-ink hover:bg-paper-100 cursor-pointer"
+                  className="w-full sm:w-auto rounded-full border border-ink/15 px-5 py-2.5 text-[14px] font-semibold text-ink hover:bg-paper-100 cursor-pointer"
                 >
                   Cancel
                 </button>
                 <button
                   type="submit"
-                  className="rounded-full bg-amber-400 px-6 py-2.5 text-[14px] font-semibold text-ink hover:bg-amber-300 cursor-pointer"
+                  className="w-full sm:w-auto rounded-full bg-amber-400 px-6 py-2.5 text-[14px] font-semibold text-ink hover:bg-amber-300 cursor-pointer shadow-sm"
                 >
                   Publish property →
                 </button>
@@ -2123,6 +2789,59 @@ function AdminDeskContent() {
         isAdmin={true}
         onUpdateStatus={handleUpdateDocStatus}
       />
+
+      {/* Admin Property Photo Fullscreen Lightbox */}
+      {reviewingProperty && adminPhotoLightboxIdx !== null && (reviewingProperty.images[adminPhotoLightboxIdx] || reviewingProperty.image) && (
+        <div
+          className="fixed inset-0 z-[60] bg-black/90 backdrop-blur-md flex items-center justify-center p-4"
+          onClick={() => setAdminPhotoLightboxIdx(null)}
+        >
+          <button
+            type="button"
+            onClick={() => setAdminPhotoLightboxIdx(null)}
+            className="absolute top-5 right-5 rounded-full bg-white/15 hover:bg-white/25 text-white px-4 py-2 text-xs font-semibold cursor-pointer"
+          >
+            Close ✕
+          </button>
+          <div className="max-w-5xl w-full flex flex-col items-center gap-4" onClick={(e) => e.stopPropagation()}>
+            <img
+              src={reviewingProperty.images[adminPhotoLightboxIdx] || reviewingProperty.image}
+              alt={reviewingProperty.title}
+              className="max-h-[80vh] w-auto object-contain rounded-2xl shadow-2xl"
+            />
+            {reviewingProperty.images.length > 1 && (
+              <div className="flex items-center gap-4 text-white text-xs">
+                <button
+                  type="button"
+                  onClick={() =>
+                    setAdminPhotoLightboxIdx(
+                      (adminPhotoLightboxIdx - 1 + reviewingProperty.images.length) %
+                        reviewingProperty.images.length
+                    )
+                  }
+                  className="rounded-full bg-white/15 hover:bg-white/25 px-4 py-2 font-semibold cursor-pointer"
+                >
+                  ← Previous
+                </button>
+                <span>
+                  Photo {adminPhotoLightboxIdx + 1} of {reviewingProperty.images.length}
+                </span>
+                <button
+                  type="button"
+                  onClick={() =>
+                    setAdminPhotoLightboxIdx(
+                      (adminPhotoLightboxIdx + 1) % reviewingProperty.images.length
+                    )
+                  }
+                  className="rounded-full bg-white/15 hover:bg-white/25 px-4 py-2 font-semibold cursor-pointer"
+                >
+                  Next →
+                </button>
+              </div>
+            )}
+          </div>
+        </div>
+      )}
     </div>
   );
 }

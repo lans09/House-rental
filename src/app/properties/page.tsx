@@ -223,11 +223,12 @@ function PropertiesCatalogueContent() {
           </p>
         </div>
 
-        {/* Purpose Tabs: Verified Rentals */}
+        {/* Purpose Tabs: Verified Listings */}
         <div className="mt-8 sm:mt-10 flex items-center gap-6 sm:gap-8 border-b border-ink/10" role="tablist">
           {[
-            { id: 'all', label: 'All verified rentals' },
-            { id: 'rent', label: 'Annual leases' },
+            { id: 'all', label: 'All verified homes' },
+            { id: 'rent', label: 'For rent' },
+            { id: 'sale', label: 'For sale' },
           ].map((tab) => (
             <button
               key={tab.id}
@@ -235,7 +236,7 @@ function PropertiesCatalogueContent() {
               role="tab"
               aria-selected={purpose === tab.id}
               onClick={() => setPurpose(tab.id as any)}
-              className={`relative pb-3 text-[15px] sm:text-[16px] font-semibold transition-colors ${
+              className={`relative pb-3 text-[15px] sm:text-[16px] font-semibold transition-colors cursor-pointer ${
                 purpose === tab.id ? 'text-ink' : 'text-ink-600 hover:text-ink'
               }`}
             >
@@ -249,8 +250,44 @@ function PropertiesCatalogueContent() {
           ))}
         </div>
 
-        {/* Filter Dock (styled like HomeSearch) */}
-        <div className="mt-6 rounded-2xl border border-ink/10 bg-white p-2 sm:p-2.5 shadow-[0_18px_50px_-24px_rgba(22,20,15,0.18)]">
+        {/* Filter Dock (with Full Address / LGA / Landmark Search + Selects) */}
+        <div className="mt-6 rounded-2xl border border-ink/10 bg-white p-2 sm:p-3 shadow-[0_18px_50px_-24px_rgba(22,20,15,0.18)] space-y-2">
+          {/* Primary Wide Address / Area / Landmark Search Bar */}
+          <div className="flex items-center gap-3 px-4 py-2.5 rounded-xl bg-paper/70 border border-ink/10 focus-within:border-ink focus-within:bg-white transition-colors">
+            <svg
+              aria-hidden="true"
+              className="h-4 w-4 text-ink-600 shrink-0"
+              fill="none"
+              viewBox="0 0 24 24"
+              stroke="currentColor"
+              strokeWidth="2"
+            >
+              <path
+                strokeLinecap="round"
+                strokeLinejoin="round"
+                d="M21 21l-4.35-4.35m0 0A7.5 7.5 0 105.64 5.64a7.5 7.5 0 0011.01 11.01z"
+              />
+            </svg>
+            <input
+              type="text"
+              value={searchQuery}
+              onChange={(e) => setSearchQuery(e.target.value)}
+              placeholder="Search street, area, landmark, LGA, or state (e.g. Independence Layout, Enugu South, GRA, Lekki)..."
+              aria-label="Search street, area, landmark, LGA, or state"
+              className="w-full bg-transparent text-[15px] text-ink placeholder:text-ink-600/60 focus:outline-none"
+            />
+            {searchQuery.trim() !== '' && (
+              <button
+                type="button"
+                onClick={() => setSearchQuery('')}
+                aria-label="Clear address search"
+                className="text-xs font-semibold text-ink-600 hover:text-ink px-2 py-1 rounded-md hover:bg-paper-100 cursor-pointer shrink-0"
+              >
+                Clear
+              </button>
+            )}
+          </div>
+
           <div className="grid grid-cols-1 divide-y divide-ink/10 sm:grid-cols-3 lg:grid-cols-4 sm:divide-x sm:divide-y-0">
             {/* Where / City */}
             <label className="relative px-4 py-3 sm:py-2.5 cursor-pointer">
@@ -416,7 +453,7 @@ function PropertiesCatalogueContent() {
                     onClick={() => setSearchQuery('')}
                     className="inline-flex items-center gap-1.5 rounded-full bg-amber-50 border border-amber-300 px-2.5 py-0.5 text-[12px] font-medium text-amber-900 hover:bg-amber-100"
                   >
-                    <span>Address/Keyword: "{searchQuery}"</span>
+                    <span>Address/Keyword: &ldquo;{searchQuery}&rdquo;</span>
                     <span className="text-amber-700">✕</span>
                   </button>
                 )}

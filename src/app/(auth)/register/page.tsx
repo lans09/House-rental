@@ -6,6 +6,7 @@ import { useRouter, useSearchParams } from 'next/navigation';
 import { UliLine } from '@/components/UliLine';
 import { HouseOneStore, MemberRecord } from '@/lib/admin-store';
 import { useAuth } from '@/context/AuthContext';
+import { pushInAppNotification } from '@/lib/notifications';
 
 const CITIES = [
   'Enugu',
@@ -46,12 +47,23 @@ function RegisterContent() {
   const redirectParam =
     explicitRedirect || (audience === 'owner' ? '/list-property' : '/properties');
 
-  const handleSubmit = (e: React.FormEvent) => {
+  const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setErrorMsg(null);
 
+    const normalizedEmail = email.trim().toLowerCase();
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(normalizedEmail)) {
+      setErrorMsg('Please enter a valid email address.');
+      return;
+    }
+
+    if (password.length < 6) {
+      setErrorMsg('Password must be at least 6 characters.');
+      return;
+    }
+
     const existing = HouseOneStore.getMembers().find(
-      (m) => m.email.toLowerCase() === email.trim().toLowerCase()
+      (m) => m.email.toLowerCase() === normalizedEmail
     );
     if (existing) {
       setErrorMsg(
@@ -62,28 +74,74 @@ function RegisterContent() {
 
     setSubmitting(true);
 
-    const newMember: MemberRecord = {
-      id: `mem-${Date.now()}`,
-      firstName: firstName.trim(),
-      lastName: lastName.trim(),
-      email: email.trim().toLowerCase(),
-      phone: phone.trim(),
-      role: audience,
-      businessName:
-        audience === 'owner' ? businessName.trim() || undefined : undefined,
-      listerType: audience === 'owner' ? listerType : undefined,
-      city,
-      status: 'active',
-      joinedAt: new Date().toISOString().slice(0, 10),
-    };
+    try {
+      const res = await fetch('/api/auth', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          action: 'register',
+          firstName: firstName.trim(),
+          lastName: lastName.trim(),
+          email: normalizedEmail,
+          phone: phone.trim(),
+          password,
+          role: audience,
+          businessName: audience === 'owner' ? businessName.trim() || undefined : undefined,
+          listerType: audience === 'owner' ? listerType : undefined,
+          city,
+        }),
+      });
 
-    HouseOneStore.addOrUpdateMember(newMember);
-    signIn(newMember);
+      const payload = await res.json();
+      if (!res.ok || !payload.success) {
+        setErrorMsg(payload.error || 'Could not create your account. Please try again.');
+        setSubmitting(false);
+        return;
+      }
 
-    setTimeout(() => {
+      const newMember: MemberRecord = payload.member;
+      HouseOneStore.addOrUpdateMember(newMember);
+      signIn(newMember);
+      pushInAppNotification({
+        recipientEmail: newMember.email,
+        recipientRole: newMember.role,
+        eventType: 'welcome',
+        category: 'security',
+        priority: 'normal',
+        title: `Welcome to MyRentNest, ${newMember.firstName}`,
+        message:
+          newMember.role === 'owner'
+            ? 'Submit your first verified rental mandate with ₦0 listing fee.'
+            : 'Browse verified rentals with locked owner prices and ₦0 inspection fees.',
+        href: newMember.role === 'owner' ? '/list-property' : '/properties',
+        toast: {
+          title: `Account ready — welcome, ${newMember.firstName}!`,
+          message: `Confirmation sent to ${newMember.email}.`,
+          tone: 'success',
+        },
+      });
       setSubmitting(false);
       router.push(redirectParam);
-    }, 300);
+    } catch {
+      // Offline / network fallback while still honoring local duplicate check
+      const newMember: MemberRecord = {
+        id: `mem-${Date.now()}`,
+        firstName: firstName.trim(),
+        lastName: lastName.trim(),
+        email: normalizedEmail,
+        phone: phone.trim(),
+        role: audience,
+        businessName: audience === 'owner' ? businessName.trim() || undefined : undefined,
+        listerType: audience === 'owner' ? listerType : undefined,
+        city,
+        status: 'active',
+        joinedAt: new Date().toISOString().slice(0, 10),
+      };
+      HouseOneStore.addOrUpdateMember(newMember);
+      signIn(newMember);
+      setSubmitting(false);
+      router.push(redirectParam);
+    }
   };
 
   return (

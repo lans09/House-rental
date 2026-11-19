@@ -25,7 +25,7 @@ const COLUMNS = [
     ],
   },
   {
-    title: 'HouseOne',
+    title: 'MyRentNest',
     links: [
       { href: '/support', label: 'Support & FAQs' },
       { href: '/profile', label: 'User Profile' },
@@ -48,15 +48,15 @@ export function Footer() {
           </p>
           <div className="space-y-1 text-[15px]">
             <p>
-              <span className="text-ink-600">WhatsApp </span>
-              <a href="https://wa.me/2348030000000" className="font-semibold hover:underline">
-                0803 000 0000
-              </a>
+              <span className="text-ink-600">Support </span>
+              <Link href="/support#support-enquiry-form" className="font-semibold hover:underline">
+                Submit a Support Ticket →
+              </Link>
             </p>
             <p>
               <span className="text-ink-600">Email </span>
-              <a href="mailto:compliance@houseone.ng" className="font-semibold hover:underline">
-                compliance@houseone.ng
+              <a href="mailto:support@myrentnest.com" className="font-semibold hover:underline">
+                support@myrentnest.com
               </a>
             </p>
           </div>
@@ -80,7 +80,7 @@ export function Footer() {
 
       <div className="border-t border-ink/10">
         <div className="container-x flex flex-col gap-2 py-6 text-[13px] text-ink-600 sm:flex-row sm:items-center sm:justify-between">
-          <p>© 2026 HouseOne Technologies Nigeria Ltd.</p>
+          <p>© 2026 MyRentNest Technologies Nigeria Ltd.</p>
           <p>Enugu · Onitsha · Awka · Owerri · Aba · Asaba · Port Harcourt · Lagos · Abuja · ...</p>
         </div>
       </div>

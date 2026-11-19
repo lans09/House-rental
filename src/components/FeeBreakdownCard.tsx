@@ -56,10 +56,12 @@ export function FeeBreakdownCard({
           <dd className="font-medium tabular-nums text-white shrink-0">{formatNaira(rentPrice)}</dd>
         </div>
 
-        {!isSale && serviceCharge > 0 && (
+        {!isSale && (
           <div className="flex items-baseline justify-between py-2.5">
             <dt className="text-white/70">Estate Service Charge</dt>
-            <dd className="font-medium tabular-nums text-white shrink-0">{formatNaira(serviceCharge)}</dd>
+            <dd className="font-medium tabular-nums text-white shrink-0">
+              {serviceCharge > 0 ? formatNaira(serviceCharge) : '₦0 (None)'}
+            </dd>
           </div>
         )}
 
@@ -77,10 +79,17 @@ export function FeeBreakdownCard({
           <dd className="font-medium tabular-nums text-white shrink-0">{formatNaira(legalFee)}</dd>
         </div>
 
-        <div className="flex items-baseline justify-between py-2.5">
-          <dt className="text-white/70">Agency Facilitation ({isSale ? '5%' : `${agencyFeePct}%`})</dt>
-          <dd className="font-medium tabular-nums text-white shrink-0">{formatNaira(agencyFee)}</dd>
-        </div>
+        {agencyFeePct > 0 || isSale ? (
+          <div className="flex items-baseline justify-between py-2.5">
+            <dt className="text-white/70">Agency Facilitation ({isSale ? '5%' : `${agencyFeePct}%`})</dt>
+            <dd className="font-medium tabular-nums text-white shrink-0">{formatNaira(agencyFee)}</dd>
+          </div>
+        ) : (
+          <div className="flex items-baseline justify-between py-2.5">
+            <dt className="text-white/70">Agency Facilitation</dt>
+            <dd className="font-medium tabular-nums text-emerald-300 shrink-0">₦0 (Direct Owner)</dd>
+          </div>
+        )}
 
         <div className="flex items-baseline justify-between pt-4">
           <dt className="text-[14px] sm:text-[15px] font-semibold text-white">

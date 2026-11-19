@@ -10,32 +10,10 @@ const LISTINGS = [
     purpose: 'For rent',
     price: '₦4,500,000',
     per: 'a year',
-    title: '4-bedroom duplex',
+    title: 'Executive 4-Bedroom Serviced Duplex',
     area: 'New Owerri, Imo',
-    specs: '4 bed · 4 bath · parking for 3',
+    specs: '4 bed · 4 bath · parking for 3 · prepaid meter',
     verified: 'Mandate & papers confirmed',
-  },
-  {
-    slug: 'contemporary-5-bed-duplex-gra-onitsha',
-    image: '/images/onitsha-gra-mansion.jpg',
-    purpose: 'For rent',
-    price: '₦6,500,000',
-    per: 'a year',
-    title: '5-bedroom detached house',
-    area: 'GRA, Onitsha',
-    specs: '5 bed · 5 bath · en-suite BQ',
-    verified: 'Mandate & title confirmed',
-  },
-  {
-    slug: 'executive-3-bed-flat-new-owerri',
-    image: '/images/asaba-gateway-duplex.jpg',
-    purpose: 'For rent',
-    price: '₦2,800,000',
-    per: 'a year',
-    title: '3-bedroom flat',
-    area: 'New Owerri, Imo',
-    specs: '3 bed · 3 bath · 2 car park · prepaid meter',
-    verified: 'Title & owner terms confirmed',
   },
 ];
 
@@ -174,7 +152,7 @@ export default function HomePage() {
               You’ve heard this one before.
             </h2>
             <p className="mt-3 sm:mt-4 text-[15px] sm:text-[17px] leading-relaxed text-ink-600">
-              The price on the phone is never the price at the gate. On RentOra, it is.
+              The price on the phone is never the price at the gate. On MyRentNest, it is.
             </p>
           </div>
 
@@ -200,9 +178,9 @@ export default function HomePage() {
               </p>
             </div>
 
-            {/* The RentOra way: one honest receipt */}
+            {/* The MyRentNest way: one honest receipt */}
             <div className="rounded-3xl bg-ink p-5 text-white sm:p-8 shadow-md">
-              <p className="text-[13px] sm:text-[14px] font-semibold text-amber-300">On RentOra</p>
+              <p className="text-[13px] sm:text-[14px] font-semibold text-amber-300">On MyRentNest</p>
 
               <dl className="mt-5 sm:mt-6 divide-y divide-white/10">
                 {RECEIPT.map((r) => (

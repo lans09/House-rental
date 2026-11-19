@@ -1,252 +1,267 @@
 'use client';
 
-import React, { useState, useRef, useEffect } from 'react';
+import React, { useState, useMemo, useRef, useEffect } from 'react';
 import { useRouter } from 'next/navigation';
+import { ALL_PROPERTIES } from '@/data/properties';
+import { HouseOneStore } from '@/lib/admin-store';
 
-type Mode = 'rent' | 'sale';
-
-interface SearchSuggestion {
-  title: string;
+interface AddressSuggestion {
+  label: string;
   subtitle: string;
-  type: 'address' | 'area' | 'city';
   query: string;
 }
 
-const POPULAR_SUGGESTIONS: SearchSuggestion[] = [
-  { title: 'Independence Layout', subtitle: 'Enugu North, Enugu', type: 'area', query: 'Independence Layout' },
-  { title: 'GRA Onitsha', subtitle: 'Ridgeway Drive corridor, Anambra', type: 'area', query: 'GRA Onitsha' },
-  { title: 'New Owerri', subtitle: 'World Bank Estate, Imo', type: 'area', query: 'New Owerri' },
-  { title: 'Ngozika Housing Estate', subtitle: 'Phase 2, Awka, Anambra', type: 'area', query: 'Ngozika Housing Estate' },
-  { title: 'Plot 14, Presidential Blvd', subtitle: 'Independence Layout, Enugu', type: 'address', query: 'Presidential Boulevard' },
-  { title: 'Trans-Ekulu', subtitle: 'Upper Damija Enclave, Enugu', type: 'area', query: 'Trans-Ekulu' },
-  { title: 'Asaba GRA', subtitle: 'Summit Road corridor, Delta', type: 'area', query: 'Asaba GRA' },
-  { title: 'Aba GRA', subtitle: 'Brass Street, Abia', type: 'area', query: 'Aba GRA' },
-  { title: 'Old GRA', subtitle: 'Harley Street, Port Harcourt, Rivers', type: 'area', query: 'Old GRA' },
-  { title: 'Lekki Phase 1', subtitle: 'Admiralty Way corridor, Lagos', type: 'area', query: 'Lekki Phase 1' },
-  { title: 'Maitama', subtitle: 'Gana Street Enclave, Abuja (FCT)', type: 'area', query: 'Maitama' },
-  { title: 'Enugu', subtitle: 'All verified enclaves in Enugu State', type: 'city', query: 'Enugu' },
-  { title: 'Onitsha', subtitle: 'Commercial & luxury residential corridor', type: 'city', query: 'Onitsha' },
-  { title: 'Owerri', subtitle: 'Imo State capital verified homes', type: 'city', query: 'Owerri' },
-  { title: 'Port Harcourt', subtitle: 'Rivers State prime estates', type: 'city', query: 'Port Harcourt' },
-  { title: 'Lagos', subtitle: 'Island and mainland vetted properties', type: 'city', query: 'Lagos' },
-  { title: 'Abuja', subtitle: 'Federal Capital Territory diplomatic zones', type: 'city', query: 'Abuja' },
+const CORE_CORRIDORS: AddressSuggestion[] = [
+  { label: 'Independence Layout, Enugu', subtitle: 'Enugu North LGA · Enugu', query: 'Independence Layout' },
+  { label: 'New Haven, Enugu', subtitle: 'Enugu North LGA · Enugu', query: 'New Haven' },
+  { label: 'GRA Enugu', subtitle: 'Enugu North LGA · Enugu', query: 'GRA Enugu' },
+  { label: 'Trans-Ekulu, Enugu', subtitle: 'Enugu East LGA · Enugu', query: 'Trans-Ekulu' },
+  { label: 'Ngozika Estate, Awka', subtitle: 'Awka South LGA · Anambra', query: 'Ngozika' },
+  { label: 'Udoka Estate, Awka', subtitle: 'Awka South LGA · Anambra', query: 'Awka' },
+  { label: 'GRA Onitsha', subtitle: 'Onitsha North LGA · Anambra', query: 'Onitsha' },
+  { label: 'New Owerri', subtitle: 'Owerri Municipal LGA · Imo', query: 'Owerri' },
+  { label: 'Ikenegbu Layout, Owerri', subtitle: 'Owerri Municipal LGA · Imo', query: 'Ikenegbu' },
+  { label: 'Eziama / Aba GRA', subtitle: 'Aba North LGA · Abia', query: 'Aba' },
+  { label: 'Okpanam Road, Asaba', subtitle: 'Oshimili South LGA · Delta', query: 'Asaba' },
+  { label: 'New GRA, Port Harcourt', subtitle: 'Obio-Akpor LGA · Rivers', query: 'Port Harcourt' },
+  { label: 'Peter Odili Road, PH', subtitle: 'Obio-Akpor LGA · Rivers', query: 'Peter Odili' },
+  { label: 'Ewet Housing Estate, Uyo', subtitle: 'Uyo LGA · Akwa Ibom', query: 'Uyo' },
+  { label: 'Lekki Phase 1, Lagos', subtitle: 'Eti-Osa LGA · Lagos', query: 'Lekki' },
+  { label: 'Victoria Island, Lagos', subtitle: 'Eti-Osa LGA · Lagos', query: 'Victoria Island' },
+  { label: 'Ikeja GRA, Lagos', subtitle: 'Ikeja LGA · Lagos', query: 'Ikeja' },
+  { label: 'Yaba, Lagos', subtitle: 'Lagos Mainland LGA · Lagos', query: 'Yaba' },
+  { label: 'Maitama & Wuse II, Abuja', subtitle: 'AMAC · FCT Abuja', query: 'Maitama' },
+  { label: 'Gwarinpa & Lokogoma, Abuja', subtitle: 'AMAC · FCT Abuja', query: 'Abuja' },
 ];
-
-const TYPES: Record<Mode, { value: string; label: string }[]> = {
-  rent: [
-    { value: '', label: 'All types' },
-    { value: 'flat_apartment', label: 'Flat / Unit' },
-    { value: 'duplex', label: 'Duplex' },
-    { value: 'detached_mansion', label: 'Mansion' },
-  ],
-  sale: [
-    { value: '', label: 'All types' },
-    { value: 'duplex', label: 'Duplex' },
-    { value: 'detached_mansion', label: 'Mansion' },
-    { value: 'flat_apartment', label: 'Flat' },
-    { value: 'land', label: 'Land' },
-  ],
-};
 
 export function HomeSearch() {
   const router = useRouter();
-  const [mode, setMode] = useState<Mode>('rent');
-  const [query, setQuery] = useState('');
-  const [propertyType, setPropertyType] = useState('');
-  const [showDropdown, setShowDropdown] = useState(false);
-  const containerRef = useRef<HTMLDivElement>(null);
+  const [mode, setMode] = useState<'rent' | 'sale'>('rent');
+  const [where, setWhere] = useState('');
+  const [type, setType] = useState('');
+  const [open, setOpen] = useState(false);
+  const wrapRef = useRef<HTMLDivElement | null>(null);
 
-  // Close suggestions when clicking outside
-  useEffect(() => {
-    function handleClickOutside(event: MouseEvent) {
-      if (containerRef.current && !containerRef.current.contains(event.target as Node)) {
-        setShowDropdown(false);
+  const dynamicSuggestions = useMemo(() => {
+    const map = new Map<string, AddressSuggestion>();
+
+    for (const item of CORE_CORRIDORS) {
+      map.set(item.label.toLowerCase(), item);
+    }
+
+    const published =
+      typeof window !== 'undefined' ? HouseOneStore.getPublishedPropertyDetails() : [];
+    const combined = [...published, ...ALL_PROPERTIES];
+
+    for (const p of combined) {
+      const areaKey = `${p.area}, ${p.state}`.toLowerCase();
+      if (!map.has(areaKey)) {
+        map.set(areaKey, {
+          label: `${p.area}, ${p.state}`,
+          subtitle: `${p.lga ? `${p.lga} · ` : ''}${p.state}`,
+          query: p.area,
+        });
+      }
+      if (p.street_address) {
+        const streetKey = `${p.street_address} (${p.area})`.toLowerCase();
+        if (!map.has(streetKey)) {
+          map.set(streetKey, {
+            label: p.street_address,
+            subtitle: `${p.area}, ${p.state}`,
+            query: p.street_address,
+          });
+        }
+      }
+      if (p.landmark) {
+        const lmKey = p.landmark.toLowerCase();
+        if (!map.has(lmKey)) {
+          map.set(lmKey, {
+            label: p.landmark,
+            subtitle: `Landmark · ${p.area}, ${p.state}`,
+            query: p.landmark,
+          });
+        }
       }
     }
-    document.addEventListener('mousedown', handleClickOutside);
-    return () => document.removeEventListener('mousedown', handleClickOutside);
+
+    return Array.from(map.values());
   }, []);
 
-  // Filter suggestions dynamically
-  const filteredSuggestions = query.trim()
-    ? POPULAR_SUGGESTIONS.filter(
+  const suggestions = useMemo(() => {
+    const q = where.trim().toLowerCase();
+    if (!q) return dynamicSuggestions.slice(0, 10);
+    return dynamicSuggestions
+      .filter(
         (s) =>
-          s.title.toLowerCase().includes(query.toLowerCase()) ||
-          s.subtitle.toLowerCase().includes(query.toLowerCase()) ||
-          s.query.toLowerCase().includes(query.toLowerCase())
+          s.label.toLowerCase().includes(q) ||
+          s.subtitle.toLowerCase().includes(q) ||
+          s.query.toLowerCase().includes(q)
       )
-    : POPULAR_SUGGESTIONS.slice(0, 6);
+      .slice(0, 10);
+  }, [where, dynamicSuggestions]);
 
-  const handleSelectSuggestion = (suggestion: SearchSuggestion) => {
-    setQuery(suggestion.title);
-    setShowDropdown(false);
-    const params = new URLSearchParams();
-    params.set('purpose', mode);
-    params.set('q', suggestion.query);
-    if (propertyType) params.set('type', propertyType);
-    router.push(`/properties?${params.toString()}`);
-  };
+  useEffect(() => {
+    const onDocClick = (e: MouseEvent) => {
+      if (wrapRef.current && !wrapRef.current.contains(e.target as Node)) {
+        setOpen(false);
+      }
+    };
+    document.addEventListener('mousedown', onDocClick);
+    return () => document.removeEventListener('mousedown', onDocClick);
+  }, []);
 
-  const handleFormSubmit = (e: React.FormEvent) => {
+  const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
-    setShowDropdown(false);
     const params = new URLSearchParams();
     params.set('purpose', mode);
-    if (query.trim()) params.set('q', query.trim());
-    if (propertyType) params.set('type', propertyType);
+    if (where.trim()) params.set('q', where.trim());
+    if (type) params.set('type', type);
+    setOpen(false);
     router.push(`/properties?${params.toString()}`);
   };
 
   return (
-    <div className="w-full max-w-2xl relative" ref={containerRef}>
-      {/* Suggestive Single-Input Search Dock */}
+    <div ref={wrapRef} className="relative w-full max-w-4xl">
+      {/* Purpose Mode Pills */}
+      <div className="mb-2.5 flex items-center gap-2">
+        {[
+          { id: 'rent' as const, label: 'Rent a home' },
+          { id: 'sale' as const, label: 'Buy property' },
+        ].map((item) => (
+          <button
+            key={item.id}
+            type="button"
+            onClick={() => setMode(item.id)}
+            className={`rounded-full px-4 py-1.5 text-[13px] font-semibold transition-all cursor-pointer ${
+              mode === item.id
+                ? 'bg-ink text-white shadow-sm'
+                : 'bg-white/80 text-ink-600 border border-ink/10 hover:text-ink'
+            }`}
+          >
+            {item.label}
+          </button>
+        ))}
+      </div>
+
+      {/* Main Dock */}
       <form
-        onSubmit={handleFormSubmit}
-        className="relative grid grid-cols-1 divide-y divide-ink/10 rounded-2xl border border-ink/10 bg-white p-1.5 shadow-[0_18px_50px_-24px_rgba(22,20,15,0.35)] sm:grid-cols-[1fr_auto_auto] sm:divide-x sm:divide-y-0 items-center"
+        onSubmit={handleSubmit}
+        className="flex flex-col sm:flex-row sm:items-center gap-2 rounded-2xl border border-ink/12 bg-white p-2 shadow-[0_22px_60px_-26px_rgba(22,20,15,0.22)]"
       >
-        {/* Suggestive Input */}
-        <div className="relative px-4 py-3 sm:py-2.5">
-          <label htmlFor="home-address-search" className="block text-[12px] font-medium text-ink-600">
-            Search Address, Enclave, or City
-          </label>
+        {/* Broad Address / Street / Estate / Landmark / LGA Input */}
+        <label className="relative flex-1 min-w-0 px-3.5 py-2 cursor-text">
+          <span className="block text-[11px] font-semibold uppercase tracking-wider text-ink-600">
+            Location, street, landmark, or LGA
+          </span>
           <div className="mt-0.5 flex items-center gap-2">
-            <svg
-              className="h-4 w-4 text-amber-600 shrink-0"
-              viewBox="0 0 24 24"
-              fill="none"
-              stroke="currentColor"
-              strokeWidth="2.2"
-              strokeLinecap="round"
-              strokeLinejoin="round"
-              aria-hidden="true"
-            >
-              <path d="M21 10c0 7-9 13-9 13s-9-6-9-13a9 9 0 0 1 18 0z" />
-              <circle cx="12" cy="10" r="3" />
-            </svg>
             <input
-              id="home-address-search"
               type="text"
-              autoComplete="off"
-              value={query}
+              value={where}
+              onFocus={() => setOpen(true)}
               onChange={(e) => {
-                setQuery(e.target.value);
-                setShowDropdown(true);
+                setWhere(e.target.value);
+                setOpen(true);
               }}
-              onFocus={() => setShowDropdown(true)}
-              placeholder="e.g. Independence Layout, GRA Onitsha, New Owerri..."
-              className="w-full bg-transparent text-[16px] sm:text-[15px] font-semibold text-ink placeholder:text-ink-400 placeholder:font-normal focus:outline-none"
+              placeholder="Search any street, estate, LGA, landmark, or city..."
+              aria-label="Search any street, estate, LGA, landmark, or city"
+              className="w-full bg-transparent text-[15px] sm:text-[16px] font-semibold text-ink placeholder:font-normal placeholder:text-ink-600/55 focus:outline-none"
             />
-            {query && (
+            {where.trim() !== '' && (
               <button
                 type="button"
-                onClick={() => setQuery('')}
-                className="text-xs text-ink-400 hover:text-ink px-1"
-                aria-label="Clear address query"
+                onClick={() => setWhere('')}
+                aria-label="Clear location"
+                className="text-xs text-ink-600 hover:text-ink px-1.5 py-0.5 rounded hover:bg-paper-100 cursor-pointer shrink-0"
               >
-                ✕
+                ×
               </button>
             )}
           </div>
-        </div>
+        </label>
 
-        {/* Quick Property Type Selector */}
-        <div className="relative px-3 py-3 sm:py-2.5">
-          <label htmlFor="home-type-select" className="block text-[12px] font-medium text-ink-600">
-            Type
-          </label>
+        <div className="hidden sm:block h-10 w-px bg-ink/10 shrink-0" />
+
+        {/* Property Type */}
+        <label className="relative sm:w-52 px-3.5 py-2 cursor-pointer border-t border-ink/10 sm:border-t-0">
+          <span className="block text-[11px] font-semibold uppercase tracking-wider text-ink-600">
+            Property type
+          </span>
           <select
-            id="home-type-select"
-            value={propertyType}
-            onChange={(e) => setPropertyType(e.target.value)}
-            className="mt-0.5 appearance-none bg-transparent pr-6 text-[15px] font-semibold text-ink focus:outline-none cursor-pointer"
+            value={type}
+            onChange={(e) => setType(e.target.value)}
+            className="mt-0.5 w-full appearance-none bg-transparent pr-5 text-[15px] font-semibold text-ink focus:outline-none cursor-pointer"
           >
-            {TYPES[mode].map((t) => (
-              <option key={t.label} value={t.value}>
-                {t.label}
-              </option>
-            ))}
+            <option value="">Any residence</option>
+            <option value="flat_apartment">Flat / Apartment</option>
+            <option value="duplex">Duplex / Terrace</option>
+            <option value="detached_mansion">Detached Mansion</option>
+            <option value="self_contain">Self-Contained</option>
+            <option value="land">Verified Land</option>
           </select>
-          <svg
-            viewBox="0 0 12 12"
-            className="pointer-events-none absolute right-3 top-1/2 mt-1 h-3 w-3 -translate-y-1/2 text-ink-600"
-            fill="none"
-            stroke="currentColor"
-            strokeWidth="1.6"
-            aria-hidden="true"
-          >
-            <path d="M2.5 4.5 6 8l3.5-3.5" strokeLinecap="round" strokeLinejoin="round" />
-          </svg>
-        </div>
+        </label>
 
-        {/* Search CTA Button */}
-        <div className="p-1 sm:pl-2">
-          <button
-            type="submit"
-            className="flex h-12 w-full sm:h-full items-center justify-center gap-2 rounded-xl bg-ink px-7 py-3 text-[15px] font-semibold text-white shadow-sm transition-all hover:bg-ink-800 active:scale-[0.99] cursor-pointer"
+        {/* Submit CTA */}
+        <button
+          type="submit"
+          className="sm:shrink-0 rounded-xl bg-amber-400 hover:bg-amber-300 px-6 py-3.5 text-[15px] font-semibold text-ink transition-colors cursor-pointer flex items-center justify-center gap-2"
+        >
+          <svg
+            aria-hidden="true"
+            className="h-4 w-4 text-ink"
+            fill="none"
+            viewBox="0 0 24 24"
+            stroke="currentColor"
+            strokeWidth="2.5"
           >
-            <svg
-              className="h-4 w-4"
-              viewBox="0 0 24 24"
-              fill="none"
-              stroke="currentColor"
-              strokeWidth="2.5"
+            <path
               strokeLinecap="round"
               strokeLinejoin="round"
-              aria-hidden="true"
-            >
-              <circle cx="11" cy="11" r="8" />
-              <line x1="21" y1="21" x2="16.65" y2="16.65" />
-            </svg>
-            <span>Search</span>
-          </button>
-        </div>
+              d="M21 21l-4.35-4.35m0 0A7.5 7.5 0 105.64 5.64a7.5 7.5 0 0011.01 11.01z"
+            />
+          </svg>
+          <span>Search homes</span>
+        </button>
       </form>
 
-      {/* Suggestive Autocomplete Dropdown */}
-      {showDropdown && filteredSuggestions.length > 0 && (
-        <div className="absolute left-0 right-0 top-full mt-2 z-40 rounded-2xl bg-white border border-ink/10 shadow-2xl overflow-hidden animate-fade-in divide-y divide-ink/5">
-          <div className="px-4 py-2 bg-paper-100 flex items-center justify-between text-[11px] font-mono uppercase tracking-wider text-ink-600">
-            <span>Suggested Verified Locations</span>
-            <span>Click to search</span>
+      {/* Autocomplete Suggestions Dropdown */}
+      {open && (
+        <div className="absolute left-0 right-0 top-full z-40 mt-2 rounded-2xl border border-ink/12 bg-white p-2 shadow-xl max-h-80 overflow-y-auto">
+          <div className="px-3 py-1.5 flex items-center justify-between text-[11px] font-mono uppercase tracking-wider text-ink-600">
+            <span>{where.trim() ? 'Matching streets, LGAs & landmarks' : 'Popular corridors & live listings'}</span>
+            <span>Enter any custom address</span>
           </div>
-
-          <div className="max-h-72 overflow-y-auto">
-            {filteredSuggestions.map((s, idx) => (
-              <button
-                key={`${s.title}-${idx}`}
-                type="button"
-                onClick={() => handleSelectSuggestion(s)}
-                className="w-full px-4 py-3 text-left hover:bg-amber-50/70 flex items-center justify-between gap-3 transition-colors cursor-pointer"
-              >
-                <div className="flex items-center gap-3 min-w-0">
-                  <div className="h-8 w-8 rounded-lg bg-paper-100 flex items-center justify-center shrink-0 text-amber-700">
-                    {s.type === 'address' ? (
-                      <svg className="h-4 w-4" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-                        <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M3 12l2-2m0 0l7-7 7 7M5 10v10a1 1 0 001 1h3m10-11l2 2m-2-2v10a1 1 0 01-1 1h-3m-6 0a1 1 0 001-1v-4a1 1 0 011-1h2a1 1 0 011 1v4a1 1 0 001 1m-6 0h6" />
-                      </svg>
-                    ) : s.type === 'area' ? (
-                      <svg className="h-4 w-4" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-                        <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M17.657 16.657L13.414 20.9a1.998 1.998 0 01-2.827 0l-4.244-4.243a8 8 0 1111.314 0z" />
-                        <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M15 11a3 3 0 11-6 0 3 3 0 016 0z" />
-                      </svg>
-                    ) : (
-                      <svg className="h-4 w-4" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-                        <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M19 21V5a2 2 0 00-2-2H7a2 2 0 00-2 2v16m14 0h2m-2 0h-5m-9 0H3m2 0h5M9 7h1m-1 4h1m4-4h1m-1 4h1m-5 10v-5a1 1 0 011-1h2a1 1 0 011 1v5m-4 0h4" />
-                      </svg>
-                    )}
-                  </div>
-                  <div className="truncate">
-                    <p className="text-[14px] font-semibold text-ink truncate">{s.title}</p>
-                    <p className="text-[12px] text-ink-600 truncate">{s.subtitle}</p>
-                  </div>
-                </div>
-
-                <span className="text-[11px] font-mono font-medium px-2 py-0.5 rounded-full bg-paper-100 text-ink-600 shrink-0 uppercase">
-                  {s.type}
-                </span>
-              </button>
-            ))}
-          </div>
+          {suggestions.length > 0 ? (
+            <ul className="divide-y divide-ink/5">
+              {suggestions.map((s) => (
+                <li key={`${s.label}-${s.subtitle}`}>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setWhere(s.query);
+                      setOpen(false);
+                      const params = new URLSearchParams();
+                      params.set('purpose', mode);
+                      params.set('q', s.query);
+                      if (type) params.set('type', type);
+                      router.push(`/properties?${params.toString()}`);
+                    }}
+                    className="w-full text-left px-3 py-2.5 rounded-xl hover:bg-paper-100 flex items-center justify-between gap-3 transition-colors cursor-pointer"
+                  >
+                    <span className="text-[14px] font-semibold text-ink truncate">{s.label}</span>
+                    <span className="text-[12px] text-ink-600 shrink-0">{s.subtitle}</span>
+                  </button>
+                </li>
+              ))}
+            </ul>
+          ) : (
+            <button
+              type="button"
+              onClick={handleSubmit}
+              className="w-full text-left px-3 py-3 rounded-xl hover:bg-paper-100 text-[14px] font-medium text-ink cursor-pointer"
+            >
+              Search listings matching &ldquo;<span className="font-semibold">{where}</span>&rdquo; →
+            </button>
+          )}
         </div>
       )}
     </div>

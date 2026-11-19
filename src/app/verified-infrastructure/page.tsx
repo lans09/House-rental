@@ -15,8 +15,8 @@ export default function VerifiedInfrastructurePage() {
       tagline: 'No surprise blackout houses or inflated shared generator levies.',
       icon: '⚡',
       specs: [
-        { label: 'Prepaid Metering', desc: 'Every flat or duplex must have a dedicated pre-paid meter (DISCO-verified) so tenants only pay for their own consumption.' },
-        { label: 'Feeder Line Status', desc: 'We verify the municipal feeder line (33kVA or 11kVA) and check real average daily grid uptime in the neighborhood.' },
+        { label: 'Prepaid Metering', desc: 'Landlords declare dedicated or shared prepaid meter status (defaulting to "Not specified" unless provided), and we confirm meter presence during property visits.' },
+        { label: 'Declared Supply & Backup', desc: 'When a property owner specifies a DisCo tariff band (Band A/B/C) or generator/solar provision, it is displayed transparently alongside "Not specified" where unconfirmed.' },
         { label: 'Backup Power Inverters', desc: 'Solar hybrid inverters and standby generators are inspected for genuine capacity, wiring isolation, and soundproofing.' },
         { label: 'Phase Isolation', desc: 'Electrical distribution boards are inspected for fire hazard compliance and clean neutral grounding.' },
       ],
@@ -73,7 +73,7 @@ export default function VerifiedInfrastructurePage() {
             Enugu · Onitsha · Awka · Owerri · Aba · Asaba · Port Harcourt · Lagos · Abuja · <span className="text-amber-600 font-bold">...</span>
           </p>
           <h1 className="font-serif text-3xl sm:text-4xl lg:text-5xl tracking-[-0.01em] text-ink">
-            RentOra Verified{' '}
+            MyRentNest Verified{' '}
             <span className="relative inline-block">
               <span className="relative z-10">Infrastructure Standards</span>
               <svg
@@ -158,7 +158,7 @@ export default function VerifiedInfrastructurePage() {
         {/* Igbo Uli Line */}
         <UliLine id="uli-infra-mid" className="block h-4 w-full text-amber-500/70" />
 
-        {/* Comparison: Typical Agent Deception vs RentOra Infrastructure Truth */}
+        {/* Comparison: Typical Agent Deception vs MyRentNest Infrastructure Truth */}
         <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
           <div className="rounded-3xl bg-white p-6 sm:p-8 border border-ink/10 shadow-sm space-y-4">
             <p className="text-[13px] font-semibold text-ink-500 uppercase tracking-wider font-mono">
@@ -185,7 +185,7 @@ export default function VerifiedInfrastructurePage() {
 
           <div className="rounded-3xl bg-ink p-6 sm:p-8 text-white shadow-md space-y-4">
             <p className="text-[13px] font-semibold text-amber-300 uppercase tracking-wider font-mono">
-              On RentOra
+              On MyRentNest
             </p>
             <h3 className="font-serif text-xl sm:text-2xl text-white">
               Every utility inspected, signed, and guaranteed upfront

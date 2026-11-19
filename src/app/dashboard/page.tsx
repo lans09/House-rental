@@ -11,18 +11,22 @@ import {
   ViewingRequest,
   UploadedFileRecord,
   MemberRecord,
+  AppNotification,
 } from '@/lib/admin-store';
 import { DocumentUploader } from '@/components/FileUploadZone';
 import { DocumentViewerModal } from '@/components/DocumentViewerModal';
+import { AmbientAlertPill } from '@/components/AmbientAlertPill';
+import { pushInAppNotification } from '@/lib/notifications';
 
 function DashboardContent() {
   const router = useRouter();
   const { user, isAuthenticated, signOut, signIn } = useAuth();
 
-  const [activeTab, setActiveTab] = useState<'properties' | 'viewings' | 'kyc' | 'saved'>('properties');
+  const [activeTab, setActiveTab] = useState<'properties' | 'viewings' | 'kyc' | 'saved' | 'activity'>('properties');
   const [catalogue, setCatalogue] = useState<CatalogueItem[]>([]);
   const [viewings, setViewings] = useState<ViewingRequest[]>([]);
   const [members, setMembers] = useState<MemberRecord[]>([]);
+  const [notifications, setNotifications] = useState<AppNotification[]>([]);
   const [previewDoc, setPreviewDoc] = useState<UploadedFileRecord | null>(null);
   const [propertyFilter, setPropertyFilter] = useState<'all' | 'published' | 'unpublished'>('all');
 
@@ -32,11 +36,20 @@ function DashboardContent() {
       setCatalogue(HouseOneStore.getCatalogue());
       setViewings(HouseOneStore.getViewings());
       setMembers(HouseOneStore.getMembers());
+      if (user) {
+        setNotifications(
+          HouseOneStore.getNotificationsForRecipient({
+            email: user.email,
+            role: user.role,
+            isAdmin: user.role === 'admin',
+          })
+        );
+      }
     };
     sync();
     window.addEventListener('houseone-store-updated', sync);
     return () => window.removeEventListener('houseone-store-updated', sync);
-  }, []);
+  }, [user]);
 
   // Default tab based on role
   useEffect(() => {
@@ -126,19 +139,86 @@ function DashboardContent() {
   };
 
   const handleConfirmViewing = (viewingId: string) => {
-    HouseOneStore.updateViewingStatus(
-      viewingId,
-      'confirmed',
-      'Appointment confirmed by direct landlord. Viewing fee is ₦0.'
-    );
+    const target = viewings.find((v) => v.id === viewingId);
+    const note = 'Appointment confirmed by direct landlord. Viewing fee is ₦0.';
+    HouseOneStore.updateViewingStatus(viewingId, 'confirmed', note);
     setViewings(HouseOneStore.getViewings());
+
+    if (target) {
+      if (target.seekerEmail) {
+        pushInAppNotification({
+          recipientEmail: target.seekerEmail,
+          recipientRole: 'seeker',
+          eventType: 'viewing_status_update',
+          category: 'viewing',
+          priority: 'important',
+          title: `Viewing confirmed: ${target.propertyTitle}`,
+          message: `${target.proposedDate} (${target.timeSlot}) · ₦0 inspection fee.`,
+          href: '/dashboard',
+        });
+      }
+      HouseOneStore.emitToast({
+        title: 'Inspection slot confirmed',
+        message: `${target.seekerName} has been notified by email.`,
+        tone: 'success',
+      });
+      fetch('/api/viewings/status', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          bookingId: target.id,
+          propertyTitle: target.propertyTitle,
+          seekerName: target.seekerName,
+          seekerEmail: target.seekerEmail,
+          proposedDate: target.proposedDate,
+          timeSlot: target.timeSlot,
+          status: 'confirmed',
+          note,
+        }),
+      }).catch(() => {});
+    }
   };
 
   const handleDeclineViewing = (viewingId: string) => {
     const note = prompt('Please propose a preferred inspection date or morning/afternoon slot:');
     if (note) {
+      const target = viewings.find((v) => v.id === viewingId);
       HouseOneStore.updateViewingStatus(viewingId, 'declined', note);
       setViewings(HouseOneStore.getViewings());
+
+      if (target) {
+        if (target.seekerEmail) {
+          pushInAppNotification({
+            recipientEmail: target.seekerEmail,
+            recipientRole: 'seeker',
+            eventType: 'viewing_status_update',
+            category: 'viewing',
+            priority: 'important',
+            title: `Reschedule suggested: ${target.propertyTitle}`,
+            message: note,
+            href: '/dashboard',
+          });
+        }
+        HouseOneStore.emitToast({
+          title: 'Reschedule suggestion sent',
+          message: `${target.seekerName} notified with your note.`,
+          tone: 'info',
+        });
+        fetch('/api/viewings/status', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            bookingId: target.id,
+            propertyTitle: target.propertyTitle,
+            seekerName: target.seekerName,
+            seekerEmail: target.seekerEmail,
+            proposedDate: target.proposedDate,
+            timeSlot: target.timeSlot,
+            status: 'declined',
+            note,
+          }),
+        }).catch(() => {});
+      }
     }
   };
 
@@ -158,7 +238,7 @@ function DashboardContent() {
         <div className="max-w-md w-full bg-white border border-ink/15 rounded-2xl p-8 space-y-6 text-center shadow-sm">
           <div className="space-y-2">
             <span className="text-xs font-semibold uppercase tracking-wider text-forest-800">
-              HouseOne Access
+              MyRentNest Access
             </span>
             <h1 className="text-2xl font-bold text-ink tracking-tight">Sign in to your dashboard</h1>
             <p className="text-xs text-ink-600 leading-relaxed">
@@ -272,6 +352,7 @@ function DashboardContent() {
       </header>
 
       <main className="max-w-6xl mx-auto px-4 sm:px-6 lg:px-8 mt-8 space-y-8">
+        <AmbientAlertPill />
         {/* Consolidated Portfolio Summary Ledger */}
         {isOwner && (
           <section className="bg-white border border-ink/15 rounded-2xl overflow-hidden shadow-sm" aria-label="Portfolio Summary">
@@ -386,6 +467,23 @@ function DashboardContent() {
               </button>
             </>
           )}
+
+          <button
+            type="button"
+            onClick={() => setActiveTab('activity')}
+            className={`pb-3 text-sm font-semibold border-b-2 transition-all cursor-pointer whitespace-nowrap flex items-center gap-2 ${
+              activeTab === 'activity'
+                ? 'border-ink text-ink'
+                : 'border-transparent text-ink-600 hover:text-ink'
+            }`}
+          >
+            <span>Activity &amp; Alerts</span>
+            {notifications.filter((n) => !n.read).length > 0 && (
+              <span className="px-2 py-0.5 rounded-full bg-amber-400 text-xs font-bold text-ink">
+                {notifications.filter((n) => !n.read).length}
+              </span>
+            )}
+          </button>
         </nav>
 
         {/* ───────────── TAB 1: OWNER RENTAL INVENTORY ───────────── */}
@@ -618,7 +716,7 @@ function DashboardContent() {
                     )}
 
                     <a
-                      href={`https://wa.me/${request.seekerPhone.replace(/\D/g, '')}?text=Hello%20${encodeURIComponent(request.seekerName)},%20reaching%20out%20regarding%20your%20inspection%20request%20for%20${encodeURIComponent(request.propertyTitle)}%20on%20HouseOne.`}
+                      href={`https://wa.me/${request.seekerPhone.replace(/\D/g, '')}?text=Hello%20${encodeURIComponent(request.seekerName)},%20reaching%20out%20regarding%20your%20inspection%20request%20for%20${encodeURIComponent(request.propertyTitle)}%20on%20MyRentNest.`}
                       target="_blank"
                       rel="noopener noreferrer"
                       className="px-4 py-2 rounded-lg bg-paper border border-ink/15 text-xs font-mono uppercase tracking-wider text-ink hover:border-ink transition-colors"
@@ -665,7 +763,7 @@ function DashboardContent() {
                   Your Scheduled Rental Inspections
                 </h2>
                 <p className="text-xs text-ink-600 mt-0.5">
-                  Direct physical viewing appointments. Every inspection on HouseOne is 100% free of charge.
+                  Direct physical viewing appointments. Every inspection on MyRentNest is 100% free of charge.
                 </p>
               </div>
               <span className="font-mono text-xs text-ink-600">
@@ -734,14 +832,12 @@ function DashboardContent() {
                         View listing →
                       </Link>
 
-                      <a
-                        href="https://wa.me/2348030000000?text=Hello,%20I%20have%20a%20scheduled%20viewing%20on%20HouseOne."
-                        target="_blank"
-                        rel="noopener noreferrer"
+                      <Link
+                        href="/support#support-enquiry-form"
                         className="text-xs text-ink-600 hover:text-ink font-mono"
                       >
-                        WhatsApp Support →
-                      </a>
+                        Support Desk →
+                      </Link>
                     </div>
                   </div>
                 ))}
@@ -809,6 +905,98 @@ function DashboardContent() {
                           View →
                         </Link>
                       </div>
+                    </div>
+                  </div>
+                ))}
+              </div>
+            )}
+          </section>
+        )}
+
+        {/* ───────────── TAB 6: ACTIVITY & ALERTS TIMELINE ───────────── */}
+        {activeTab === 'activity' && (
+          <section className="space-y-5">
+            <div className="border-b border-ink/10 pb-3 flex items-center justify-between gap-4">
+              <div>
+                <h2 className="font-serif text-xl text-ink font-normal">
+                  Activity &amp; Notification Timeline
+                </h2>
+                <p className="text-xs text-ink-600 mt-0.5">
+                  Viewing confirmations, mandate audit milestones, and security alerts for {user.email}.
+                </p>
+              </div>
+              {notifications.some((n) => !n.read) && (
+                <button
+                  type="button"
+                  onClick={() =>
+                    HouseOneStore.markAllNotificationsRead({
+                      email: user.email,
+                      role: user.role,
+                      isAdmin: user.role === 'admin',
+                    })
+                  }
+                  className="text-xs font-semibold text-forest-800 underline cursor-pointer"
+                >
+                  Mark all read
+                </button>
+              )}
+            </div>
+
+            {notifications.length === 0 ? (
+              <div className="border border-ink/15 rounded-2xl p-10 bg-white text-center space-y-2">
+                <h3 className="font-serif text-lg text-ink font-normal">No notifications yet</h3>
+                <p className="text-xs text-ink-600 max-w-sm mx-auto">
+                  Alerts appear here whenever viewings are requested, documents are reviewed, or listings go live.
+                </p>
+              </div>
+            ) : (
+              <div className="bg-white border border-ink/15 rounded-2xl divide-y divide-ink/10 overflow-hidden shadow-sm">
+                {notifications.map((n) => (
+                  <div
+                    key={n.id}
+                    className={`p-4 sm:p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-3 ${
+                      !n.read ? 'bg-amber-50/35' : ''
+                    }`}
+                  >
+                    <div className="space-y-1">
+                      <div className="flex items-center gap-2">
+                        <span
+                          className={`h-2 w-2 rounded-full shrink-0 ${
+                            n.priority === 'urgent'
+                              ? 'bg-red-500'
+                              : n.priority === 'important'
+                              ? 'bg-amber-500'
+                              : 'bg-emerald-600'
+                          }`}
+                        />
+                        <span className="text-sm font-semibold text-ink">{n.title}</span>
+                        {!n.read && (
+                          <span className="text-[10px] font-bold uppercase tracking-wider px-2 py-0.5 rounded-full bg-amber-100 text-amber-900">
+                            New
+                          </span>
+                        )}
+                      </div>
+                      <p className="text-xs text-ink-600 leading-relaxed pl-4">{n.message}</p>
+                    </div>
+                    <div className="flex items-center gap-3 pl-4 sm:pl-0 shrink-0 text-xs">
+                      {n.href && (
+                        <Link
+                          href={n.href}
+                          onClick={() => HouseOneStore.markNotificationRead(n.id)}
+                          className="font-semibold text-forest-800 hover:underline"
+                        >
+                          Open →
+                        </Link>
+                      )}
+                      {!n.read && (
+                        <button
+                          type="button"
+                          onClick={() => HouseOneStore.markNotificationRead(n.id)}
+                          className="text-ink-600 hover:text-ink underline cursor-pointer"
+                        >
+                          Mark read
+                        </button>
+                      )}
                     </div>
                   </div>
                 ))}

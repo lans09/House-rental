@@ -22,9 +22,10 @@ interface PhotoUploaderProps {
 
 export function PhotoUploader({ photos, onChange, maxPhotos = 8 }: PhotoUploaderProps) {
   const [isDragging, setIsDragging] = useState(false);
+  const [uploadingCount, setUploadingCount] = useState(0);
   const fileInputRef = useRef<HTMLInputElement>(null);
 
-  const handleFiles = (files: FileList | null) => {
+  const handleFiles = async (files: FileList | null) => {
     if (!files || files.length === 0) return;
 
     const remainingSlots = maxPhotos - photos.length;
@@ -32,17 +33,49 @@ export function PhotoUploader({ photos, onChange, maxPhotos = 8 }: PhotoUploader
 
     const selectedFiles = Array.from(files).slice(0, remainingSlots);
 
-    selectedFiles.forEach((file) => {
-      if (!file.type.startsWith('image/')) return;
-      const reader = new FileReader();
-      reader.onload = (e) => {
-        const result = e.target?.result as string;
-        if (result) {
-          onChange([...photos, result]);
+    for (const file of selectedFiles) {
+      if (!file.type.startsWith('image/')) continue;
+
+      // 1. Instant local preview (optimistic UI)
+      const previewUrl = await new Promise<string>((resolve) => {
+        const reader = new FileReader();
+        reader.onload = (e) => resolve((e.target?.result as string) || '');
+        reader.readAsDataURL(file);
+      });
+
+      if (!previewUrl) continue;
+
+      // Append optimistic preview
+      let currentPhotos = [...photos, previewUrl];
+      onChange(currentPhotos);
+
+      // 2. Upload to Supabase Storage in background
+      setUploadingCount((c) => c + 1);
+      try {
+        const formData = new FormData();
+        formData.append('file', file);
+        formData.append('bucket', 'property-images');
+        formData.append('folder', 'photos');
+
+        const res = await fetch('/api/upload', {
+          method: 'POST',
+          body: formData,
+        });
+
+        if (res.ok) {
+          const data = await res.json();
+          if (data.success && data.url) {
+            // Replace local preview dataUrl with permanent Supabase public CDN URL
+            currentPhotos = currentPhotos.map((p) => (p === previewUrl ? data.url : p));
+            onChange(currentPhotos);
+          }
         }
-      };
-      reader.readAsDataURL(file);
-    });
+      } catch (err) {
+        console.warn('[Supabase Storage] Photo upload failed, using local preview:', err);
+      } finally {
+        setUploadingCount((c) => Math.max(0, c - 1));
+      }
+    }
   };
 
   const removePhoto = (idx: number) => {
@@ -67,9 +100,17 @@ export function PhotoUploader({ photos, onChange, maxPhotos = 8 }: PhotoUploader
             Upload clear exterior, interior, compound &amp; street photos. First image is the main catalogue cover.
           </p>
         </div>
-        <span className="text-xs font-semibold px-2.5 py-0.5 rounded-full bg-paper-100 text-ink-800 border border-ink/10">
-          {photos.length} / {maxPhotos} uploaded
-        </span>
+        <div className="flex items-center gap-2">
+          {uploadingCount > 0 && (
+            <span className="text-[11px] font-medium text-forest-800 bg-forest-50 border border-forest-200 px-2 py-0.5 rounded-full animate-pulse flex items-center gap-1">
+              <span className="w-1.5 h-1.5 rounded-full bg-forest-700 animate-ping" />
+              Uploading to Supabase...
+            </span>
+          )}
+          <span className="text-xs font-semibold px-2.5 py-0.5 rounded-full bg-paper-100 text-ink-800 border border-ink/10">
+            {photos.length} / {maxPhotos} uploaded
+          </span>
+        </div>
       </div>
 
       {/* Drag & Drop Area */}
@@ -110,7 +151,7 @@ export function PhotoUploader({ photos, onChange, maxPhotos = 8 }: PhotoUploader
             Click to upload or drag and drop photos here
           </p>
           <p className="text-xs text-ink-600">
-            JPG, PNG, WEBP · Up to 10MB per photo
+            JPG, PNG, WEBP · Synced to Supabase Storage CDN
           </p>
         </div>
       </div>
@@ -118,60 +159,70 @@ export function PhotoUploader({ photos, onChange, maxPhotos = 8 }: PhotoUploader
       {/* Thumbnails Grid */}
       {photos.length > 0 && (
         <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 pt-2">
-          {photos.map((url, idx) => (
-            <div
-              key={idx}
-              className={`relative rounded-xl overflow-hidden border transition-all group ${
-                idx === 0
-                  ? 'border-forest-600 ring-2 ring-forest-500/30'
-                  : 'border-ink/10 hover:border-ink/30'
-              }`}
-            >
-              <div className="relative h-24 w-full bg-paper-200">
-                <Image
-                  src={url}
-                  alt={`Property photo ${idx + 1}`}
-                  fill
-                  sizes="160px"
-                  className="object-cover"
-                />
-              </div>
+          {photos.map((url, idx) => {
+            const isCloudStored = url.startsWith('http');
+            return (
+              <div
+                key={idx}
+                className={`relative rounded-xl overflow-hidden border transition-all group ${
+                  idx === 0
+                    ? 'border-forest-600 ring-2 ring-forest-500/30'
+                    : 'border-ink/10 hover:border-ink/30'
+                }`}
+              >
+                <div className="relative h-24 w-full bg-paper-200">
+                  <Image
+                    src={url}
+                    alt={`Property photo ${idx + 1}`}
+                    fill
+                    sizes="160px"
+                    className="object-cover"
+                  />
+                </div>
 
-              {idx === 0 && (
-                <span className="absolute top-1.5 left-1.5 bg-forest-800 text-white text-[10px] font-semibold px-2 py-0.5 rounded shadow">
-                  Main Cover
-                </span>
-              )}
+                <div className="absolute top-1.5 left-1.5 flex flex-col gap-1 items-start">
+                  {idx === 0 && (
+                    <span className="bg-forest-800 text-white text-[10px] font-semibold px-2 py-0.5 rounded shadow">
+                      Main Cover
+                    </span>
+                  )}
+                  {isCloudStored && (
+                    <span className="bg-ink/80 backdrop-blur-sm text-white text-[9px] font-medium px-1.5 py-0.5 rounded shadow flex items-center gap-0.5">
+                      ☁ Cloud CDN
+                    </span>
+                  )}
+                </div>
 
-              <div className="p-2 bg-white flex items-center justify-between text-xs">
-                {idx !== 0 ? (
+                <div className="p-2 bg-white flex items-center justify-between text-xs">
+                  {idx !== 0 ? (
+                    <button
+                      type="button"
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        makePrimary(idx);
+                      }}
+                      className="text-[11px] font-medium text-ink-600 hover:text-ink cursor-pointer"
+                    >
+                      Set as cover
+                    </button>
+                  ) : (
+                    <span className="text-[11px] text-forest-800 font-semibold">Primary Cover</span>
+                  )}
                   <button
                     type="button"
                     onClick={(e) => {
                       e.stopPropagation();
-                      makePrimary(idx);
+                      removePhoto(idx);
                     }}
-                    className="text-[11px] font-medium text-ink-600 hover:text-ink cursor-pointer"
+                    className="text-ink-600 hover:text-amber-800 font-bold px-1.5 py-0.5 rounded hover:bg-paper-100 cursor-pointer"
+                    title="Remove photo"
                   >
-                    Set as cover
+                    ✕
                   </button>
-                ) : (
-                  <span className="text-[11px] text-forest-800 font-semibold">Primary Cover</span>
-                )}
-                <button
-                  type="button"
-                  onClick={(e) => {
-                    e.stopPropagation();
-                    removePhoto(idx);
-                  }}
-                  className="text-ink-600 hover:text-amber-800 font-bold px-1.5 py-0.5 rounded hover:bg-paper-100 cursor-pointer"
-                  title="Remove photo"
-                >
-                  ✕
-                </button>
+                </div>
               </div>
-            </div>
-          ))}
+            );
+          })}
         </div>
       )}
     </div>
@@ -187,30 +238,65 @@ interface DocumentUploaderProps {
 export function DocumentUploader({ files, onChange, onPreviewFile }: DocumentUploaderProps) {
   const [selectedCategory, setSelectedCategory] = useState<DocumentCategory>('deed_of_assignment');
   const [isDragging, setIsDragging] = useState(false);
+  const [isUploadingDoc, setIsUploadingDoc] = useState(false);
   const fileInputRef = useRef<HTMLInputElement>(null);
 
-  const handleFiles = (fileList: FileList | null) => {
+  const handleFiles = async (fileList: FileList | null) => {
     if (!fileList || fileList.length === 0) return;
 
-    Array.from(fileList).forEach((file) => {
-      const reader = new FileReader();
-      reader.onload = (e) => {
-        const dataUrl = (e.target?.result as string) || '';
-        const newRecord: UploadedFileRecord = {
-          id: `doc-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
-          name: file.name,
-          sizeBytes: file.size,
-          mimeType: file.type || 'application/pdf',
-          dataUrl,
-          uploadedAt: new Date().toISOString().slice(0, 10),
-          category: selectedCategory,
-          categoryLabel: CATEGORY_LABELS[selectedCategory],
-          verificationStatus: 'unverified',
-        };
-        onChange([...files, newRecord]);
+    for (const file of Array.from(fileList)) {
+      const tempId = `doc-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
+
+      // 1. Instant local preview
+      const previewDataUrl = await new Promise<string>((resolve) => {
+        const reader = new FileReader();
+        reader.onload = (e) => resolve((e.target?.result as string) || '');
+        reader.readAsDataURL(file);
+      });
+
+      const newRecord: UploadedFileRecord = {
+        id: tempId,
+        name: file.name,
+        sizeBytes: file.size,
+        mimeType: file.type || 'application/pdf',
+        dataUrl: previewDataUrl,
+        uploadedAt: new Date().toISOString().slice(0, 10),
+        category: selectedCategory,
+        categoryLabel: CATEGORY_LABELS[selectedCategory],
+        verificationStatus: 'unverified',
       };
-      reader.readAsDataURL(file);
-    });
+
+      let currentFiles = [...files, newRecord];
+      onChange(currentFiles);
+
+      // 2. Upload to Supabase Storage private verification bucket
+      setIsUploadingDoc(true);
+      try {
+        const formData = new FormData();
+        formData.append('file', file);
+        formData.append('bucket', 'verification-documents');
+        formData.append('folder', 'documents');
+
+        const res = await fetch('/api/upload', {
+          method: 'POST',
+          body: formData,
+        });
+
+        if (res.ok) {
+          const data = await res.json();
+          if (data.success && data.url) {
+            currentFiles = currentFiles.map((f) =>
+              f.id === tempId ? { ...f, dataUrl: data.url } : f
+            );
+            onChange(currentFiles);
+          }
+        }
+      } catch (err) {
+        console.warn('[Supabase Storage] Document upload failed, using local record:', err);
+      } finally {
+        setIsUploadingDoc(false);
+      }
+    }
   };
 
   const removeDoc = (id: string) => {
@@ -228,15 +314,23 @@ export function DocumentUploader({ files, onChange, onPreviewFile }: DocumentUpl
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
         <div>
           <label className="block text-sm font-semibold text-ink-800">
-            Mandate &amp; Ownership Verification Papers
+            Mandate &amp; Ownership Verification Papers <span className="text-ink-600 font-normal">(optional)</span>
           </label>
           <p className="text-xs text-ink-600 mt-0.5">
-            Attach official proof of ownership or authorization. Inspected privately by our verification desk before publishing.
+            Attach proof of ownership or authorization now, or present during the physical compliance audit.
           </p>
         </div>
-        <span className="text-xs font-semibold px-2.5 py-0.5 rounded-full bg-paper-100 text-ink-800 border border-ink/10 self-start sm:self-auto">
-          {files.length} document{files.length === 1 ? '' : 's'} attached
-        </span>
+        <div className="flex items-center gap-2">
+          {isUploadingDoc && (
+            <span className="text-[11px] font-medium text-forest-800 bg-forest-50 border border-forest-200 px-2 py-0.5 rounded-full animate-pulse flex items-center gap-1">
+              <span className="w-1.5 h-1.5 rounded-full bg-forest-700 animate-ping" />
+              Securing in Supabase Vault...
+            </span>
+          )}
+          <span className="text-xs font-semibold px-2.5 py-0.5 rounded-full bg-paper-100 text-ink-800 border border-ink/10 self-start sm:self-auto">
+            {files.length} document{files.length === 1 ? '' : 's'} attached
+          </span>
+        </div>
       </div>
 
       {/* Category selector + Dropzone */}
@@ -248,7 +342,7 @@ export function DocumentUploader({ files, onChange, onPreviewFile }: DocumentUpl
           <select
             value={selectedCategory}
             onChange={(e) => setSelectedCategory(e.target.value as DocumentCategory)}
-            className="px-3.5 py-2 rounded-lg bg-white border border-ink/20 text-xs font-medium text-ink focus:outline-none focus:border-ink shadow-sm cursor-pointer"
+            className="w-full sm:w-auto px-3.5 py-2.5 rounded-lg bg-white border border-ink/20 text-base sm:text-xs font-medium text-ink focus:outline-none focus:border-ink shadow-sm cursor-pointer"
           >
             {Object.entries(CATEGORY_LABELS).map(([catKey, label]) => (
               <option key={catKey} value={catKey}>
@@ -308,72 +402,78 @@ export function DocumentUploader({ files, onChange, onPreviewFile }: DocumentUpl
       {/* Attached Documents List */}
       {files.length > 0 && (
         <div className="space-y-2.5 pt-1">
-          {files.map((file) => (
-            <div
-              key={file.id}
-              className="flex items-center justify-between p-3.5 rounded-xl bg-white border border-ink/15 hover:border-ink/30 transition-all text-xs shadow-sm"
-            >
-              <div className="flex items-center gap-3 min-w-0">
-                <span className="h-9 w-9 rounded-lg bg-paper-100 border border-ink/10 flex items-center justify-center text-forest-800 shrink-0">
-                  <svg viewBox="0 0 24 24" className="w-4 h-4" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
-                    <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z" />
-                    <polyline points="14 2 14 8 20 8" />
-                    <line x1="16" y1="13" x2="8" y2="13" />
-                    <line x1="16" y1="17" x2="8" y2="17" />
-                  </svg>
-                </span>
-                <div className="min-w-0 space-y-1">
-                  <div className="flex items-center gap-2">
-                    <p className="font-semibold text-ink truncate max-w-[220px] sm:max-w-sm">
-                      {file.name}
-                    </p>
-                    <span className="text-xs text-ink-600 tabular-nums">
-                      ({formatFileSize(file.sizeBytes)})
-                    </span>
-                  </div>
-                  <div className="flex flex-wrap items-center gap-2">
-                    <span className="text-[11px] font-medium text-forest-800 bg-forest-50 px-2 py-0.5 rounded border border-forest-200/50">
-                      {file.categoryLabel}
-                    </span>
-                    <span
-                      className={`text-[11px] px-2 py-0.5 rounded font-medium ${
-                        file.verificationStatus === 'verified'
-                          ? 'bg-forest-100 text-forest-800'
-                          : file.verificationStatus === 'rejected'
-                          ? 'bg-amber-100 text-amber-900'
-                          : 'bg-paper-100 text-ink-600 border border-ink/10'
-                      }`}
-                    >
-                      {file.verificationStatus === 'verified' ? 'Verified' : 'Pending Audit'}
-                    </span>
+          {files.map((file) => {
+            const isCloudStored = file.dataUrl.startsWith('http');
+            return (
+              <div
+                key={file.id}
+                className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 p-3.5 rounded-xl bg-white border border-ink/15 hover:border-ink/30 transition-all text-xs shadow-sm"
+              >
+                <div className="flex items-start sm:items-center gap-3 min-w-0">
+                  <span className="h-9 w-9 rounded-lg bg-paper-100 border border-ink/10 flex items-center justify-center text-forest-800 shrink-0 mt-0.5 sm:mt-0">
+                    <svg viewBox="0 0 24 24" className="w-4 h-4" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
+                      <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z" />
+                      <polyline points="14 2 14 8 20 8" />
+                      <line x1="16" y1="13" x2="8" y2="13" />
+                      <line x1="16" y1="17" x2="8" y2="17" />
+                    </svg>
+                  </span>
+                  <div className="min-w-0 space-y-1">
+                    <div className="flex flex-wrap items-center gap-1.5 sm:gap-2">
+                      <p className="font-semibold text-ink break-words max-w-full sm:max-w-sm">
+                        {file.name}
+                      </p>
+                      <span className="text-xs text-ink-600 tabular-nums">
+                        ({formatFileSize(file.sizeBytes)})
+                      </span>
+                    </div>
+                    <div className="flex flex-wrap items-center gap-1.5 sm:gap-2">
+                      <span className="text-[11px] font-medium text-forest-800 bg-forest-50 px-2 py-0.5 rounded border border-forest-200/50">
+                        {file.categoryLabel}
+                      </span>
+                      {isCloudStored && (
+                        <span className="text-[10px] font-medium text-forest-800 bg-forest-100/60 px-2 py-0.5 rounded border border-forest-300/40 flex items-center gap-0.5">
+                          ☁ Supabase Vault
+                        </span>
+                      )}
+                      <span
+                        className={`text-[11px] px-2 py-0.5 rounded font-medium ${
+                          file.verificationStatus === 'verified'
+                            ? 'bg-forest-100 text-forest-800'
+                            : file.verificationStatus === 'rejected'
+                            ? 'bg-amber-100 text-amber-900'
+                            : 'bg-paper-100 text-ink-600 border border-ink/10'
+                        }`}
+                      >
+                        {file.verificationStatus === 'verified' ? 'Verified' : 'Pending Audit'}
+                      </span>
+                    </div>
                   </div>
                 </div>
-              </div>
 
-              <div className="flex items-center gap-2 shrink-0 ml-3">
-                {onPreviewFile && (
+                <div className="flex items-center justify-end gap-2 shrink-0 border-t sm:border-t-0 pt-2 sm:pt-0 border-ink/5">
+                  {onPreviewFile && (
+                    <button
+                      type="button"
+                      onClick={() => onPreviewFile(file)}
+                      className="px-3.5 py-1.5 rounded-lg border border-ink/15 hover:border-ink text-xs font-semibold text-ink hover:bg-paper-100 cursor-pointer transition-colors"
+                    >
+                      View
+                    </button>
+                  )}
                   <button
                     type="button"
-                    onClick={() => onPreviewFile(file)}
-                    className="px-3 py-1.5 rounded-lg border border-ink/15 hover:border-ink text-xs font-semibold text-ink hover:bg-paper-100 cursor-pointer transition-colors"
+                    onClick={() => removeDoc(file.id)}
+                    className="px-2.5 py-1.5 rounded-lg text-ink-600 hover:text-amber-800 hover:bg-paper-100 transition-colors cursor-pointer flex items-center gap-1 text-xs"
+                    title="Remove document"
                   >
-                    View
+                    <span>✕</span>
+                    <span className="sm:hidden">Remove</span>
                   </button>
-                )}
-                <button
-                  type="button"
-                  onClick={() => removeDoc(file.id)}
-                  className="p-1.5 rounded-lg text-ink-600 hover:text-amber-800 hover:bg-paper-100 transition-colors cursor-pointer"
-                  title="Remove document"
-                >
-                  <svg viewBox="0 0 24 24" className="w-4 h-4" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-                    <line x1="18" y1="6" x2="6" y2="18" />
-                    <line x1="6" y1="6" x2="18" y2="18" />
-                  </svg>
-                </button>
+                </div>
               </div>
-            </div>
-          ))}
+            );
+          })}
         </div>
       )}
     </div>

@@ -44,6 +44,55 @@ export interface MemberRecord {
   adminAuditNotes?: string;
   kycDocuments?: UploadedFileRecord[];
   savedProperties?: string[];
+  notificationEmail?: boolean;
+  notificationWhatsapp?: boolean;
+  notificationViewings?: boolean;
+  notificationListings?: boolean;
+  notificationSavedAlerts?: boolean;
+  notificationLeads?: boolean;
+}
+
+export type NotificationCategory =
+  | 'viewing'
+  | 'verification'
+  | 'listing'
+  | 'security'
+  | 'support'
+  | 'saved_match';
+
+export type NotificationPriority = 'normal' | 'important' | 'urgent';
+
+export interface AppNotification {
+  id: string;
+  recipientEmail: string; // exact lowercase email or '*' for role-wide
+  recipientRole: MemberRole | 'all';
+  eventType: string;
+  category: NotificationCategory;
+  priority: NotificationPriority;
+  title: string;
+  message: string;
+  href?: string;
+  read: boolean;
+  createdAt: string;
+  meta?: Record<string, string | number | undefined>;
+}
+
+export interface SupportTicketRecord {
+  id: string;
+  kind: 'enquiry' | 'violation_report';
+  senderName?: string;
+  senderEmail: string;
+  senderPhone?: string;
+  topic: string;
+  message: string;
+  propertyAddress?: string;
+  agentNameOrPhone?: string;
+  amountDemanded?: string;
+  status: 'open' | 'replied' | 'resolved';
+  adminReply?: string;
+  repliedAt?: string;
+  repliedBy?: string;
+  createdAt: string;
 }
 
 export type CatalogueStatus = 'published' | 'pending' | 'unpublished';
@@ -117,10 +166,10 @@ const INITIAL_MEMBERS: MemberRecord[] = [
     id: 'mem-1',
     firstName: 'Chukwudi',
     lastName: 'Nnamani',
-    email: 'admin@houseone.ng',
+    email: 'admin@myrentnest.com',
     phone: '+234 803 100 0001',
     role: 'admin',
-    businessName: 'HouseOne Desk',
+    businessName: 'MyRentNest Desk',
     city: 'Enugu',
     status: 'active',
     joinedAt: '2026-09-01',
@@ -283,120 +332,6 @@ const INITIAL_MEMBERS: MemberRecord[] = [
 ];
 
 const INITIAL_CATALOGUE: CatalogueItem[] = [
-  {
-    id: 'cat-pending-1',
-    title: '4-Bedroom Serviced Terrace with Solar Inverter',
-    slug: '4-bedroom-serviced-terrace-golf-estate-enugu',
-    purpose: 'rent',
-    propertyType: 'duplex',
-    propertyTypeLabel: 'Terraced Duplex',
-    state: 'Enugu',
-    lga: 'Enugu North',
-    area: 'Golf Estate, GRA',
-    address: 'Plot 22, Golf Course Layout, GRA Enugu',
-    landmark: 'Near Polo Park Mall & Enugu Golf Course',
-    price: 5200000,
-    serviceCharge: 600000,
-    cautionFee: 400000,
-    legalFeePct: 10,
-    agencyFeePct: 10,
-    bedrooms: 4,
-    bathrooms: 4,
-    toilets: 5,
-    parkingSpaces: 3,
-    sizeSqm: 310,
-    description: `Newly finished 4-bedroom serviced terrace duplex inside the gated Golf Course Layout, GRA Enugu.
-
-Property Highlights:
-- 10kVA solar inverter system paired with silent estate backup generator.
-- Dedicated borehole with industrial water filtration plant.
-- All 4 bedrooms en-suite with walk-in glass showers and water heaters.
-- Fitted kitchen with heat extractor, gas burner, and adjoining laundry room.
-- Interlocked compound with 24-hour uniformed estate security at the main gate.`,
-    amenities: [
-      '10kVA Solar Inverter + Estate Gen',
-      'Pre-paid Electricity Meter',
-      'Treated Borehole Water Supply',
-      '24/7 Uniformed Estate Security',
-      'Fitted Kitchen & Extractor',
-      'Allocated Parking for 3 Cars',
-    ],
-    legalDocuments: [
-      'Enugu State Certificate of Occupancy (C of O)',
-      'Signed Landlord Direct Mandate Letter',
-      'Registered Survey Plan',
-      'EEDC Utility Clearance Receipt',
-    ],
-    image: '/images/enugu-flagship-mansion.jpg',
-    images: [
-      '/images/enugu-flagship-mansion.jpg',
-      '/images/hero-eastern-nigerian-mansion.jpg',
-      '/images/owerri-new-duplex.jpg',
-    ],
-    ownerName: 'Kenechukwu Udeh (Coal City Prime Estates)',
-    ownerEmail: 'kenechukwu@coalcityestates.ng',
-    ownerCapacity: 'Authorized Mandate Agent',
-    ownerPhone: '2348064128890',
-    status: 'pending',
-    featured: false,
-    submittedAt: '2026-10-16',
-  },
-  {
-    id: 'cat-pending-2',
-    title: 'Newly Built 3-Bedroom Flat, All En-Suite',
-    slug: 'newly-built-3-bedroom-flat-ngozika-estate-awka',
-    purpose: 'rent',
-    propertyType: 'flat_apartment',
-    propertyTypeLabel: 'Flat / Apartment',
-    state: 'Anambra',
-    lga: 'Awka South',
-    area: 'Ngozika Housing Estate, Awka',
-    address: 'Block 9, Phase 2 Extension, Ngozika Estate',
-    landmark: '5 mins from Anambra Government House & Ekwueme Square',
-    price: 2400000,
-    serviceCharge: 250000,
-    cautionFee: 200000,
-    legalFeePct: 10,
-    agencyFeePct: 10,
-    bedrooms: 3,
-    bathrooms: 3,
-    toilets: 4,
-    parkingSpaces: 2,
-    sizeSqm: 175,
-    unitInfo: 'Top Floor Flat · Block of 4 Units',
-    description: `Spacious, newly completed 3-bedroom apartment in Phase 2 of Ngozika Housing Estate, Awka.
-
-Property Highlights:
-- Individual pre-paid meter installed for each flat (no shared estimated bills).
-- High-pressure borehole water system with overhead storage tanks.
-- POP ceilings, vitrified Spanish floor tiles, and private front & rear balconies.
-- Tarred access road right to the gate within a quiet family residential close.`,
-    amenities: [
-      'Individual Pre-paid Meter',
-      'Borehole Water Supply',
-      'Gated Ngozika Estate Security',
-      'Solar Inverter Wiring Ready',
-      '2 Dedicated Car Park Spaces',
-    ],
-    legalDocuments: [
-      'Anambra State Registered Deed of Assignment',
-      'Signed Landlord Mandate & Rate Lock Agreement',
-      'Approved Building Plan',
-    ],
-    image: '/images/awka-ngozika-duplex.jpg',
-    images: [
-      '/images/awka-ngozika-duplex.jpg',
-      '/images/asaba-gateway-duplex.jpg',
-      '/images/aba-gra-residence.jpg',
-    ],
-    ownerName: 'Chidinma Obi (Niger Bridge Residences)',
-    ownerEmail: 'chidinma@nigerbridge.ng',
-    ownerCapacity: 'Direct Property Owner',
-    ownerPhone: '2348095552109',
-    status: 'pending',
-    featured: false,
-    submittedAt: '2026-10-16',
-  },
   ...ALL_PROPERTIES.map((p, idx) => ({
     id: p.id,
     title: p.title,
@@ -449,20 +384,6 @@ Property Highlights:
 const INITIAL_VIEWINGS: ViewingRequest[] = [
   {
     id: 'vw-1',
-    propertyId: 'prop-enugu-01',
-    propertySlug: 'luxury-5-bed-mansion-independence-layout-enugu',
-    propertyTitle: 'Grand 5-Bedroom Executive Mansion + BQ',
-    propertyArea: 'Independence Layout, Enugu',
-    seekerName: 'Obinna Okeke',
-    seekerEmail: 'obinna.okeke@gmail.com',
-    seekerPhone: '+234 803 771 2345',
-    proposedDate: '2026-10-19',
-    timeSlot: '10:00 AM – 12:00 PM',
-    status: 'pending',
-    createdAt: '2026-10-16',
-  },
-  {
-    id: 'vw-2',
     propertyId: 'prop-owerri-01',
     propertySlug: 'executive-4-bed-duplex-new-owerri',
     propertyTitle: 'Executive 4-Bedroom Serviced Duplex',
@@ -475,26 +396,56 @@ const INITIAL_VIEWINGS: ViewingRequest[] = [
     status: 'confirmed',
     createdAt: '2026-10-15',
   },
+];
+
+const INITIAL_NOTIFICATIONS: AppNotification[] = [
   {
-    id: 'vw-3',
-    propertyId: 'prop-onitsha-01',
-    propertySlug: 'contemporary-5-bed-duplex-gra-onitsha',
-    propertyTitle: 'Contemporary 5-Bedroom Luxury Duplex',
-    propertyArea: 'GRA Onitsha, Anambra',
-    seekerName: 'Dr. Lotanna Ibe',
-    seekerEmail: 'lotanna.ibe@medcentre.ng',
-    seekerPhone: '+234 805 220 8172',
-    proposedDate: '2026-10-14',
-    timeSlot: '11:00 AM – 1:00 PM',
-    status: 'completed',
-    createdAt: '2026-10-11',
+    id: 'notif-seed-1',
+    recipientEmail: '*',
+    recipientRole: 'admin',
+    eventType: 'compliance_new_listing',
+    category: 'verification',
+    priority: 'important',
+    title: 'Compliance queue ready for review',
+    message: 'Pending mandates and KYC files are ready in the Verification Desk.',
+    href: '/admin',
+    read: false,
+    createdAt: new Date(Date.now() - 1000 * 60 * 45).toISOString(),
+  },
+  {
+    id: 'notif-seed-2',
+    recipientEmail: '*',
+    recipientRole: 'owner',
+    eventType: 'viewing_owner_alert',
+    category: 'viewing',
+    priority: 'important',
+    title: 'Inspection viewing slot requested',
+    message: 'A prospective tenant requested a ₦0 physical viewing. Review and confirm the date.',
+    href: '/dashboard',
+    read: false,
+    createdAt: new Date(Date.now() - 1000 * 60 * 90).toISOString(),
+  },
+];
+
+const INITIAL_SUPPORT_TICKETS: SupportTicketRecord[] = [
+  {
+    id: 'RME-4821',
+    kind: 'enquiry',
+    senderName: 'Chinedu Okafor',
+    senderEmail: 'chioma.okafor@example.ng',
+    topic: 'Verification & Document Audit',
+    message: 'Could your desk confirm whether our updated survey plan scan was received for Independence Layout?',
+    status: 'open',
+    createdAt: new Date(Date.now() - 1000 * 60 * 120).toISOString(),
   },
 ];
 
 const KEYS = {
   MEMBERS: 'houseone_clean_members_v4',
-  CATALOGUE: 'houseone_clean_catalogue_v4',
-  VIEWINGS: 'houseone_clean_viewings_v4',
+  CATALOGUE: 'houseone_clean_catalogue_v5',
+  VIEWINGS: 'houseone_clean_viewings_v5',
+  NOTIFICATIONS: 'houseone_notifications_v1',
+  SUPPORT_TICKETS: 'houseone_support_tickets_v1',
 };
 
 function read<T>(key: string, fallback: T): T {
@@ -522,12 +473,15 @@ function write<T>(key: string, data: T): void {
 }
 
 export function catalogueItemToPropertyDetail(item: CatalogueItem): PropertyDetail {
-  const legalAmt = Math.round((item.price * (item.legalFeePct || 10)) / 100);
-  const agencyAmt = Math.round((item.price * (item.agencyFeePct || 10)) / 100);
+  const legalPct = item.legalFeePct ?? 10;
+  const agencyPct = item.agencyFeePct ?? 0;
+  const legalAmt = Math.round((item.price * legalPct) / 100);
+  const agencyAmt = Math.round((item.price * agencyPct) / 100);
   const totalUpfront =
     item.purpose === 'sale'
-      ? item.price
+      ? item.price + legalAmt + agencyAmt
       : item.price + (item.serviceCharge || 0) + (item.cautionFee || 0) + legalAmt + agencyAmt;
+  const validImages = item.images.filter(Boolean);
 
   return {
     id: item.id,
@@ -549,15 +503,15 @@ export function catalogueItemToPropertyDetail(item: CatalogueItem): PropertyDeta
     rent_price: item.price,
     service_charge: item.serviceCharge,
     caution_fee: item.cautionFee,
-    legal_fee_pct: item.legalFeePct,
-    agency_fee_pct: item.agencyFeePct,
+    legal_fee_pct: legalPct,
+    agency_fee_pct: agencyPct,
     total_upfront_estimate: totalUpfront,
     is_verified: item.status === 'published',
     is_featured: item.featured,
     description: item.description,
     amenities: item.amenities,
     legal_documents: item.legalDocuments,
-    images: item.images.length > 0 ? item.images : [item.image],
+    images: validImages.length > 0 ? validImages : item.image ? [item.image] : [],
     owner: {
       name: item.ownerName,
       capacity: item.ownerCapacity || item.ownerCac || 'Direct Mandate',
@@ -572,25 +526,30 @@ export const HouseOneStore = {
   getMembers: (): MemberRecord[] => {
     const stored = read<MemberRecord[]>(KEYS.MEMBERS, INITIAL_MEMBERS);
     return stored.map((member) => {
+      const normalizedMember: MemberRecord = {
+        ...member,
+        email: member.email.replace(/@(houseone|rentmadeeazy)\.ng$/i, '@myrentnest.com'),
+        businessName: member.businessName?.replace(/HouseOne|RentMadeEazy/gi, 'MyRentNest'),
+      };
       const initMatch = INITIAL_MEMBERS.find(
-        (im) => im.id === member.id || im.email.toLowerCase() === member.email.toLowerCase()
+        (im) => im.id === normalizedMember.id || im.email.toLowerCase() === normalizedMember.email.toLowerCase()
       );
       if (initMatch) {
         return {
           ...initMatch,
-          ...member,
-          listerType: member.listerType || initMatch.listerType,
-          phoneVerified: member.phoneVerified ?? initMatch.phoneVerified,
+          ...normalizedMember,
+          listerType: normalizedMember.listerType || initMatch.listerType,
+          phoneVerified: normalizedMember.phoneVerified ?? initMatch.phoneVerified,
           inspectionFeePledgeSigned:
-            member.inspectionFeePledgeSigned ?? initMatch.inspectionFeePledgeSigned,
+            normalizedMember.inspectionFeePledgeSigned ?? initMatch.inspectionFeePledgeSigned,
           kycDocuments:
-            member.kycDocuments && member.kycDocuments.length > 0
-              ? member.kycDocuments
+            normalizedMember.kycDocuments && normalizedMember.kycDocuments.length > 0
+              ? normalizedMember.kycDocuments
               : initMatch.kycDocuments,
-          adminAuditNotes: member.adminAuditNotes || initMatch.adminAuditNotes,
+          adminAuditNotes: normalizedMember.adminAuditNotes || initMatch.adminAuditNotes,
         };
       }
-      return member;
+      return normalizedMember;
     });
   },
   saveMembers: (items: MemberRecord[]) => write(KEYS.MEMBERS, items),
@@ -690,5 +649,132 @@ export const HouseOneStore = {
     members[targetIdx].savedProperties = nextSaved;
     HouseOneStore.saveMembers([...members]);
     return nextSaved;
+  },
+
+  getNotifications: (): AppNotification[] =>
+    read<AppNotification[]>(KEYS.NOTIFICATIONS, INITIAL_NOTIFICATIONS),
+
+  saveNotifications: (items: AppNotification[]) =>
+    write(KEYS.NOTIFICATIONS, items.slice(0, 120)),
+
+  getNotificationsForRecipient: (opts: {
+    email?: string;
+    role?: MemberRole;
+    isAdmin?: boolean;
+  }): AppNotification[] => {
+    const all = HouseOneStore.getNotifications();
+    const normalizedEmail = (opts.email || '').trim().toLowerCase();
+    return all
+      .filter((n) => {
+        if (opts.isAdmin && n.recipientRole === 'admin') return true;
+        if (normalizedEmail && n.recipientEmail.toLowerCase() === normalizedEmail) return true;
+        if (
+          n.recipientEmail === '*' &&
+          (n.recipientRole === 'all' || (opts.role && n.recipientRole === opts.role))
+        ) {
+          return true;
+        }
+        return false;
+      })
+      .sort((a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime());
+  },
+
+  addNotification: (
+    input: Omit<AppNotification, 'id' | 'read' | 'createdAt'> & {
+      id?: string;
+      createdAt?: string;
+      read?: boolean;
+    }
+  ): AppNotification => {
+    const list = HouseOneStore.getNotifications();
+    const record: AppNotification = {
+      ...input,
+      recipientEmail: (input.recipientEmail || '*').trim().toLowerCase() || '*',
+      id: input.id || `notif-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+      read: Boolean(input.read ?? false),
+      createdAt: input.createdAt || new Date().toISOString(),
+    };
+    HouseOneStore.saveNotifications([record, ...list]);
+    return record;
+  },
+
+  markNotificationRead: (id: string) => {
+    const list = HouseOneStore.getNotifications();
+    const next = list.map((n) => (n.id === id ? { ...n, read: true } : n));
+    HouseOneStore.saveNotifications(next);
+  },
+
+  markAllNotificationsRead: (opts: {
+    email?: string;
+    role?: MemberRole;
+    isAdmin?: boolean;
+  }) => {
+    const visibleIds = new Set(
+      HouseOneStore.getNotificationsForRecipient(opts).map((n) => n.id)
+    );
+    const next = HouseOneStore.getNotifications().map((n) =>
+      visibleIds.has(n.id) ? { ...n, read: true } : n
+    );
+    HouseOneStore.saveNotifications(next);
+  },
+
+  emitToast: (toast: {
+    title: string;
+    message?: string;
+    tone?: 'success' | 'info' | 'warning' | 'error';
+    href?: string;
+  }) => {
+    if (typeof window === 'undefined') return;
+    try {
+      window.dispatchEvent(new CustomEvent('myrentnest-toast', { detail: toast }));
+    } catch {
+      // ignore
+    }
+  },
+
+  getSupportTickets: (): SupportTicketRecord[] =>
+    read<SupportTicketRecord[]>(KEYS.SUPPORT_TICKETS, INITIAL_SUPPORT_TICKETS),
+
+  saveSupportTickets: (items: SupportTicketRecord[]) =>
+    write(KEYS.SUPPORT_TICKETS, items.slice(0, 200)),
+
+  addSupportTicket: (
+    input: Omit<SupportTicketRecord, 'status' | 'createdAt'> & {
+      status?: 'open' | 'replied' | 'resolved';
+      createdAt?: string;
+    }
+  ): SupportTicketRecord => {
+    const list = HouseOneStore.getSupportTickets();
+    const record: SupportTicketRecord = {
+      ...input,
+      senderEmail: (input.senderEmail || '').trim().toLowerCase(),
+      status: input.status || 'open',
+      createdAt: input.createdAt || new Date().toISOString(),
+    };
+    HouseOneStore.saveSupportTickets([record, ...list]);
+    return record;
+  },
+
+  replyToSupportTicket: (
+    ticketId: string,
+    adminReply: string,
+    status: 'replied' | 'resolved' = 'replied',
+    officerName = 'MyRentNest Compliance Desk'
+  ): SupportTicketRecord | undefined => {
+    const list = HouseOneStore.getSupportTickets();
+    let updatedItem: SupportTicketRecord | undefined;
+    const next = list.map((t) => {
+      if (t.id !== ticketId) return t;
+      updatedItem = {
+        ...t,
+        adminReply,
+        status,
+        repliedAt: new Date().toISOString(),
+        repliedBy: officerName,
+      };
+      return updatedItem;
+    });
+    HouseOneStore.saveSupportTickets(next);
+    return updatedItem;
   },
 };

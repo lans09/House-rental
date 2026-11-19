@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useState, useEffect, use } from 'react';
+import React, { useState, useEffect, use, useRef, useCallback } from 'react';
 import Link from 'next/link';
 import { FeeBreakdownCard } from '@/components/FeeBreakdownCard';
 import { PropertyCard } from '@/components/PropertyCard';
@@ -13,6 +13,7 @@ import {
   MemberRecord,
 } from '@/lib/admin-store';
 import { useAuth } from '@/context/AuthContext';
+import { memberAllowsEmailCategory, pushInAppNotification } from '@/lib/notifications';
 
 export default function PropertyDetailPage({
   params,
@@ -46,8 +47,71 @@ export default function PropertyDetailPage({
   const p = propertyData;
 
   const [selectedImg, setSelectedImg] = useState(0);
+
+  const nextImage = useCallback(() => {
+    if (!p.images || p.images.length === 0) return;
+    setSelectedImg((prev) => (prev + 1) % p.images.length);
+  }, [p.images]);
+
+  const prevImage = useCallback(() => {
+    if (!p.images || p.images.length === 0) return;
+    setSelectedImg((prev) => (prev - 1 + p.images.length) % p.images.length);
+  }, [p.images]);
+
+  // Touch swipe support for mobile gallery
+  const galleryTouchStartX = useRef<number | null>(null);
+  const galleryTouchEndX = useRef<number | null>(null);
+
+  const handleGalleryTouchStart = (e: React.TouchEvent) => {
+    galleryTouchStartX.current = e.targetTouches[0].clientX;
+  };
+
+  const handleGalleryTouchMove = (e: React.TouchEvent) => {
+    galleryTouchEndX.current = e.targetTouches[0].clientX;
+  };
+
+  const handleGalleryTouchEnd = () => {
+    if (galleryTouchStartX.current === null || galleryTouchEndX.current === null) return;
+    const deltaX = galleryTouchStartX.current - galleryTouchEndX.current;
+    if (deltaX > 35) {
+      nextImage();
+    } else if (deltaX < -35) {
+      prevImage();
+    }
+    galleryTouchStartX.current = null;
+    galleryTouchEndX.current = null;
+  };
+
   const [showInspectionModal, setShowInspectionModal] = useState(false);
   const [showRegisterModal, setShowRegisterModal] = useState(false);
+  const [lightboxIdx, setLightboxIdx] = useState<number | null>(null);
+
+  // Keyboard navigation (Left / Right arrow keys + Escape for lightbox)
+  useEffect(() => {
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (showInspectionModal || showRegisterModal) return;
+      if (lightboxIdx !== null) {
+        if (e.key === 'Escape') {
+          setLightboxIdx(null);
+          return;
+        }
+        if (e.key === 'ArrowRight' && p.images.length > 1) {
+          setLightboxIdx((prev) => (prev === null ? 0 : (prev + 1) % p.images.length));
+          nextImage();
+          return;
+        }
+        if (e.key === 'ArrowLeft' && p.images.length > 1) {
+          setLightboxIdx((prev) => (prev === null ? 0 : (prev - 1 + p.images.length) % p.images.length));
+          prevImage();
+          return;
+        }
+      }
+      if (e.key === 'ArrowRight') nextImage();
+      if (e.key === 'ArrowLeft') prevImage();
+    };
+    window.addEventListener('keydown', handleKeyDown);
+    return () => window.removeEventListener('keydown', handleKeyDown);
+  }, [nextImage, prevImage, showInspectionModal, showRegisterModal, lightboxIdx, p.images.length]);
   const [inspectionSubmitted, setInspectionSubmitted] = useState(false);
   const [proposedDate, setProposedDate] = useState('');
   const [proposedSlot, setProposedSlot] = useState('10:00 AM - 12:00 PM');
@@ -72,24 +136,64 @@ export default function PropertyDetailPage({
     }
   }, [user]);
 
-  const handleQuickRegister = (e: React.FormEvent) => {
+  const handleQuickRegister = async (e: React.FormEvent) => {
     e.preventDefault();
     const parts = regName.trim().split(' ');
     const firstName = parts[0] || 'Verified';
     const lastName = parts.slice(1).join(' ') || 'Seeker';
-    const newMember: MemberRecord = {
+    const cleanEmail = regEmail.trim().toLowerCase();
+    const cleanPhone = regPhone.trim();
+
+    let createdMember: MemberRecord = {
       id: `mem-${Date.now()}`,
       firstName,
       lastName,
-      email: regEmail.trim().toLowerCase(),
-      phone: regPhone.trim(),
+      email: cleanEmail,
+      phone: cleanPhone,
       role: 'seeker',
       city: p.state,
       joinedAt: new Date().toISOString().slice(0, 10),
       status: 'active',
     };
-    HouseOneStore.addOrUpdateMember(newMember);
-    signIn(newMember);
+
+    try {
+      const res = await fetch('/api/auth', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          action: 'quick-register',
+          firstName,
+          lastName,
+          email: cleanEmail,
+          phone: cleanPhone,
+          city: p.state,
+        }),
+      });
+      const payload = await res.json();
+      if (res.ok && payload.member) {
+        createdMember = payload.member;
+      }
+    } catch {
+      // fallback cleanly to local record
+    }
+
+    HouseOneStore.addOrUpdateMember(createdMember);
+    signIn(createdMember);
+    pushInAppNotification({
+      recipientEmail: createdMember.email,
+      recipientRole: 'seeker',
+      eventType: 'welcome',
+      category: 'security',
+      priority: 'normal',
+      title: `Welcome to MyRentNest, ${createdMember.firstName}`,
+      message: 'Direct landlord WhatsApp details and ₦0-fee viewings are now unlocked.',
+      href: `/properties/${p.slug}`,
+      toast: {
+        title: 'Direct contact unlocked',
+        message: `Welcome email sent to ${createdMember.email}.`,
+        tone: 'success',
+      },
+    });
     setIsRegistered(true);
     setRegSubmitted(true);
     setTimeout(() => {
@@ -101,20 +205,72 @@ export default function PropertyDetailPage({
   const handleScheduleViewing = (e: React.FormEvent) => {
     e.preventDefault();
     const fullName = user ? `${user.firstName} ${user.lastName}`.trim() : regName || 'Registered Seeker';
-    HouseOneStore.addViewing({
+    const resolvedSeekerEmail = (user?.email || regEmail || '').trim().toLowerCase();
+    const viewingRecord = {
       id: `vw-${Date.now()}`,
       propertyId: p.id,
       propertySlug: p.slug,
       propertyTitle: p.title,
       propertyArea: `${p.area}, ${p.state}`,
       seekerName: fullName,
-      seekerEmail: user?.email || regEmail || 'seeker@houseone.ng',
+      seekerEmail: resolvedSeekerEmail,
       seekerPhone: user?.phone || regPhone || '+234 803 000 0000',
       proposedDate,
       timeSlot: proposedSlot,
-      status: 'pending',
+      status: 'pending' as const,
       createdAt: new Date().toISOString().slice(0, 10),
+    };
+    HouseOneStore.addViewing(viewingRecord);
+
+    // Sync viewing appointment to Supabase cloud database and dispatch email notifications
+    fetch('/api/viewings', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        ...viewingRecord,
+        ownerEmail: catalogueItem?.ownerEmail,
+      }),
+    }).catch((err) => {
+      console.warn('[Supabase Sync] Viewing queued locally; sync failed:', err);
     });
+
+    if (resolvedSeekerEmail) {
+      pushInAppNotification({
+        recipientEmail: resolvedSeekerEmail,
+        recipientRole: 'seeker',
+        eventType: 'viewing_requested',
+        category: 'viewing',
+        priority: 'normal',
+        title: `Viewing logged (₦0 Fee): ${p.title}`,
+        message: `Preferred slot: ${proposedDate} (${proposedSlot}).`,
+        href: '/dashboard',
+        toast: {
+          title: 'Inspection request submitted',
+          message: `${proposedDate} (${proposedSlot}) · ₦0 viewing fee.`,
+          tone: 'success',
+        },
+      });
+    } else {
+      HouseOneStore.emitToast({
+        title: 'Inspection request submitted',
+        message: `${proposedDate} (${proposedSlot}) · ₦0 viewing fee.`,
+        tone: 'success',
+      });
+    }
+
+    if (catalogueItem?.ownerEmail) {
+      pushInAppNotification({
+        recipientEmail: catalogueItem.ownerEmail,
+        recipientRole: 'owner',
+        eventType: 'viewing_owner_alert',
+        category: 'viewing',
+        priority: 'important',
+        title: `New viewing request: ${p.title}`,
+        message: `${fullName} requested ${proposedDate} (${proposedSlot}).`,
+        href: '/dashboard',
+      });
+    }
+
     setInspectionSubmitted(true);
   };
 
@@ -123,19 +279,105 @@ export default function PropertyDetailPage({
     const all = HouseOneStore.getCatalogue();
     const next = all.map((c) => (c.id === catalogueItem.id ? { ...c, status: newStatus } : c));
     HouseOneStore.saveCatalogue(next);
+
+    if (catalogueItem.ownerEmail) {
+      pushInAppNotification({
+        recipientEmail: catalogueItem.ownerEmail,
+        recipientRole: 'owner',
+        eventType: 'listing_status_update',
+        category: 'listing',
+        priority: newStatus === 'published' ? 'important' : 'normal',
+        title:
+          newStatus === 'published'
+            ? `Approved & live: ${catalogueItem.title}`
+            : `Listing updated: ${catalogueItem.title}`,
+        message: `Admin changed listing status to ${newStatus}.`,
+        href: `/properties/${catalogueItem.slug}`,
+        toast: {
+          title: `Listing ${newStatus}`,
+          message: `"${catalogueItem.title}" updated.`,
+          tone: newStatus === 'published' ? 'success' : 'info',
+        },
+      });
+
+      fetch('/api/notifications/email', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          to: catalogueItem.ownerEmail,
+          type: 'listing_status_update',
+          data: {
+            title: catalogueItem.title,
+            slug: catalogueItem.slug,
+            status: newStatus,
+          },
+        }),
+      }).catch(() => {});
+    }
+  };
+
+  const handleTrackContactUnlock = () => {
+    const ownerMember = catalogueItem?.ownerEmail
+      ? HouseOneStore.getMembers().find(
+          (m) => m.email.toLowerCase() === catalogueItem.ownerEmail?.toLowerCase()
+        )
+      : undefined;
+
+    if (user?.email) {
+      pushInAppNotification({
+        recipientEmail: user.email,
+        recipientRole: 'seeker',
+        eventType: 'contact_unlocked',
+        category: 'listing',
+        priority: 'normal',
+        title: `Unlocked mandate: ${p.title}`,
+        message: `Direct contact with ${p.owner.name} opened with ₦0 viewing fee protection.`,
+        href: `/properties/${p.slug}`,
+      });
+    }
+
+    if (catalogueItem?.ownerEmail) {
+      pushInAppNotification({
+        recipientEmail: catalogueItem.ownerEmail,
+        recipientRole: 'owner',
+        eventType: 'lead_contact_unlocked',
+        category: 'listing',
+        priority: 'normal',
+        title: `Seeker unlocked your contact: ${p.title}`,
+        message: `${user ? `${user.firstName} ${user.lastName}` : 'A registered seeker'} opened your direct WhatsApp.`,
+        href: '/dashboard',
+      });
+    }
+
+    fetch('/api/notifications', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        action: 'contact_unlocked',
+        seekerEmail: user?.email,
+        ownerEmail: catalogueItem?.ownerEmail,
+        notifyOwnerEmail: memberAllowsEmailCategory(ownerMember, 'lead'),
+        title: p.title,
+        area: `${p.area}, ${p.state}`,
+        slug: p.slug,
+        ownerName: p.owner.name,
+        rentPrice: p.rent_price,
+        totalUpfrontEstimate: p.total_upfront_estimate,
+      }),
+    }).catch(() => {});
   };
 
   const isSale = p.listing_type === 'sale';
 
   const whatsappUrl = `https://wa.me/${p.owner.whatsapp_phone}?text=${encodeURIComponent(
-    `Hello, I saw your verified listing on RentOra: "${p.title}" (Ref: ${p.id}) in ${p.area}, ${p.state}. I would like to schedule a viewing.`
+    `Hello ${p.owner.name},\n\nI found your verified listing on MyRentNest and would like to schedule a free (₦0 fee) inspection:\n• Property: ${p.title}\n• Location: ${p.area}${p.lga ? ` (${p.lga})` : ''}, ${p.state}\n• Listed ${isSale ? 'Price' : 'Annual Rent'}: ₦${p.rent_price.toLocaleString()}${!isSale && p.service_charge ? `\n• Estate Service Charge: ₦${p.service_charge.toLocaleString()}` : ''}\n• Reference: ${p.slug}\n\nPlease share your available days/times for viewing. Thank you!`
   )}`;
 
   // Related properties (excluding current)
   const relatedProperties = ALL_PROPERTIES.filter((item) => item.id !== p.id).slice(0, 3);
 
   return (
-    <div className="bg-paper min-h-screen text-ink">
+    <div className="bg-paper min-h-screen text-ink pb-24 lg:pb-0">
       <div className="container-x py-6 sm:py-10 lg:py-14 space-y-8 sm:space-y-10">
         {/* Admin / Owner Dossier Preview Banner when status !== 'published' */}
         {catalogueItem && catalogueItem.status !== 'published' && (
@@ -152,33 +394,44 @@ export default function PropertyDetailPage({
                 </span>
               </div>
               <p className="text-sm sm:text-base font-serif text-paper">
-                You are inspecting the full property dossier preview before public release.
+                {user?.role === 'admin'
+                  ? 'You are inspecting the full property dossier preview before public release.'
+                  : 'Your listing is currently queued for compliance review before going live.'}
               </p>
             </div>
-            <div className="flex flex-wrap items-center gap-3 shrink-0">
-              <button
-                type="button"
-                onClick={() => handleStatusChangeFromPreview('published')}
-                className="px-5 py-2.5 rounded-full bg-forest text-paper text-xs font-semibold hover:bg-forest/90 transition-colors cursor-pointer"
-              >
-                Approve &amp; publish to catalogue →
-              </button>
-              {catalogueItem.status === 'pending' && (
+            {user?.role === 'admin' ? (
+              <div className="flex flex-wrap items-center gap-3 shrink-0">
                 <button
                   type="button"
-                  onClick={() => handleStatusChangeFromPreview('unpublished')}
-                  className="px-4 py-2.5 rounded-full border border-paper/25 text-paper/80 hover:text-paper text-xs font-medium transition-colors cursor-pointer"
+                  onClick={() => handleStatusChangeFromPreview('published')}
+                  className="px-5 py-2.5 rounded-full bg-forest text-paper text-xs font-semibold hover:bg-forest/90 transition-colors cursor-pointer"
                 >
-                  Decline
+                  Approve &amp; publish to catalogue →
                 </button>
-              )}
+                {catalogueItem.status === 'pending' && (
+                  <button
+                    type="button"
+                    onClick={() => handleStatusChangeFromPreview('unpublished')}
+                    className="px-4 py-2.5 rounded-full border border-paper/25 text-paper/80 hover:text-paper text-xs font-medium transition-colors cursor-pointer"
+                  >
+                    Decline
+                  </button>
+                )}
+                <Link
+                  href="/admin"
+                  className="px-4 py-2.5 rounded-full bg-white/10 text-paper text-xs font-semibold hover:bg-white/20 transition-colors"
+                >
+                  ← Back to Admin Desk
+                </Link>
+              </div>
+            ) : (
               <Link
-                href="/admin"
-                className="px-4 py-2.5 rounded-full bg-white/10 text-paper text-xs font-semibold hover:bg-white/20 transition-colors"
+                href="/list-property"
+                className="px-4 py-2.5 rounded-full bg-white/10 text-paper text-xs font-semibold hover:bg-white/20 transition-colors shrink-0"
               >
-                ← Back to Admin Desk
+                ← Return to Submitted Rentals
               </Link>
-            </div>
+            )}
           </div>
         )}
 
@@ -220,7 +473,9 @@ export default function PropertyDetailPage({
             </h1>
 
             <p className="text-[14px] sm:text-[16px] text-ink-600">
-              {p.street_address}, {p.area}, {p.lga}, {p.state}
+              {[p.street_address, p.area, p.lga && p.lga !== p.area ? p.lga : null, p.state]
+                .filter(Boolean)
+                .join(', ')}
             </p>
           </div>
 
@@ -254,33 +509,130 @@ export default function PropertyDetailPage({
           </div>
         </div>
 
-        {/* Gallery Showcase */}
+        {/* Gallery Showcase with Click-to-Expand Lightbox & Indicative Top Bar */}
         <div className="space-y-3">
-          <div className="relative aspect-[4/3] sm:aspect-[16/9] lg:aspect-[21/9] w-full rounded-2xl sm:rounded-3xl overflow-hidden bg-paper-200 shadow-md border border-ink/10">
-            <img
-              src={p.images[selectedImg] || p.images[0]}
-              alt={p.title}
-              className="w-full h-full object-cover transition-opacity duration-300"
-            />
-            <div className="absolute bottom-3 left-3 sm:bottom-4 sm:left-4 px-3 py-1.5 rounded-full bg-ink/80 backdrop-blur-md text-white text-[12px] sm:text-[13px] font-medium border border-white/10">
-              Photo {selectedImg + 1} of {p.images.length} · {p.area}, {p.state}
-            </div>
+          <div
+            className="group/gallery relative aspect-[4/3] sm:aspect-[16/9] lg:aspect-[21/9] w-full rounded-2xl sm:rounded-3xl overflow-hidden bg-paper-200 shadow-md border border-ink/10 select-none"
+            onTouchStart={handleGalleryTouchStart}
+            onTouchMove={handleGalleryTouchMove}
+            onTouchEnd={handleGalleryTouchEnd}
+          >
+            {p.images.length > 0 ? (
+              <button
+                type="button"
+                onClick={() => setLightboxIdx(selectedImg)}
+                aria-label={`Open fullscreen gallery for ${p.title}`}
+                className="w-full h-full block cursor-zoom-in focus:outline-none"
+              >
+                <img
+                  src={p.images[selectedImg] || p.images[0]}
+                  alt={p.title}
+                  className="w-full h-full object-cover transition-opacity duration-300"
+                />
+              </button>
+            ) : (
+              <div className="w-full h-full flex flex-col items-center justify-center bg-paper-100 text-ink-600 px-6 text-center">
+                <p className="text-sm font-semibold text-ink">No photographs uploaded yet</p>
+                <p className="text-xs text-ink-600 mt-1">
+                  Photos will be added once the property inspection is completed.
+                </p>
+              </div>
+            )}
+
+            {/* Top Segmented Story-Style Bar (▬ ▬ ▬ ▬) */}
+            {p.images.length > 1 && (
+              <div className="absolute top-3 sm:top-4 inset-x-3 sm:inset-x-6 z-20 flex items-center gap-1.5 sm:gap-2">
+                {p.images.map((_, idx) => (
+                  <button
+                    key={idx}
+                    type="button"
+                    onClick={() => setSelectedImg(idx)}
+                    aria-label={`View photo ${idx + 1} of ${p.images.length}`}
+                    className="relative flex-1 py-1 cursor-pointer focus:outline-none"
+                  >
+                    <div
+                      className={`h-1.5 sm:h-2 rounded-full transition-all duration-300 ${
+                        selectedImg === idx
+                          ? 'bg-white shadow-[0_1px_6px_rgba(0,0,0,0.85)] ring-1 ring-black/20'
+                          : 'bg-white/40 hover:bg-white/80 backdrop-blur-xs'
+                      }`}
+                    />
+                  </button>
+                ))}
+              </div>
+            )}
+
+            {/* Left & Right Chevron Slide Buttons */}
+            {p.images.length > 1 && (
+              <>
+                <button
+                  type="button"
+                  onClick={prevImage}
+                  aria-label="Previous photo"
+                  className="absolute left-3 sm:left-4 top-1/2 -translate-y-1/2 z-20 w-10 h-10 sm:w-12 sm:h-12 rounded-full bg-ink/60 hover:bg-ink/90 text-white flex items-center justify-center backdrop-blur-md shadow-lg transition-all active:scale-95 cursor-pointer border border-white/10"
+                >
+                  <svg className="w-5 h-5 sm:w-6 sm:h-6" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth="2.5">
+                    <path strokeLinecap="round" strokeLinejoin="round" d="M15 19l-7-7 7-7" />
+                  </svg>
+                </button>
+                <button
+                  type="button"
+                  onClick={nextImage}
+                  aria-label="Next photo"
+                  className="absolute right-3 sm:right-4 top-1/2 -translate-y-1/2 z-20 w-10 h-10 sm:w-12 sm:h-12 rounded-full bg-ink/60 hover:bg-ink/90 text-white flex items-center justify-center backdrop-blur-md shadow-lg transition-all active:scale-95 cursor-pointer border border-white/10"
+                >
+                  <svg className="w-5 h-5 sm:w-6 sm:h-6" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth="2.5">
+                    <path strokeLinecap="round" strokeLinejoin="round" d="M9 5l7 7-7 7" />
+                  </svg>
+                </button>
+              </>
+            )}
+
+            {/* Bottom Overlay: Indicative Photo Count, Gesture Cue & Expand Button */}
+            {p.images.length > 0 && (
+              <div className="absolute bottom-3 inset-x-3 sm:bottom-4 sm:inset-x-4 flex items-center justify-between gap-2 pointer-events-none">
+                <div className="px-3.5 py-1.5 rounded-full bg-ink/80 backdrop-blur-md text-white text-[12px] sm:text-[13px] font-medium border border-white/10 flex items-center gap-2">
+                  <span className="font-semibold">Photo {selectedImg + 1} of {p.images.length}</span>
+                  <span className="text-white/60">·</span>
+                  <span>{p.area}, {p.state}</span>
+                  {p.images.length > 1 && (
+                    <>
+                      <span className="text-white/60 hidden sm:inline">·</span>
+                      <span className="text-amber-300 font-medium hidden sm:inline">Use ← → keys or swipe</span>
+                    </>
+                  )}
+                </div>
+
+                <button
+                  type="button"
+                  onClick={() => setLightboxIdx(selectedImg)}
+                  className="pointer-events-auto px-3.5 py-1.5 rounded-full bg-ink/85 hover:bg-ink text-amber-300 text-[12px] font-semibold border border-white/15 backdrop-blur-md shadow-sm cursor-pointer transition-colors"
+                >
+                  View fullscreen ({p.images.length})
+                </button>
+              </div>
+            )}
           </div>
 
-          {/* Thumbnails */}
+          {/* All Listing Thumbnails (Clickable to view & enlarge) */}
           {p.images.length > 1 && (
-            <div className="grid grid-cols-4 gap-2 sm:gap-3">
+            <div className="grid grid-cols-4 sm:grid-cols-6 gap-2 sm:gap-3">
               {p.images.map((img, idx) => (
                 <button
                   key={idx}
-                  onClick={() => setSelectedImg(idx)}
-                  className={`relative aspect-[16/10] rounded-xl overflow-hidden border-2 transition-all cursor-pointer ${
+                  type="button"
+                  onClick={() => {
+                    setSelectedImg(idx);
+                    setLightboxIdx(idx);
+                  }}
+                  aria-label={`Inspect photo ${idx + 1} fullscreen`}
+                  className={`group/thumb relative aspect-[16/10] rounded-xl overflow-hidden border-2 transition-all cursor-zoom-in ${
                     selectedImg === idx
                       ? 'border-amber-500 ring-2 ring-amber-400/40'
-                      : 'border-transparent opacity-70 hover:opacity-100'
+                      : 'border-transparent opacity-75 hover:opacity-100'
                   }`}
                 >
-                  <img src={img} alt={`${p.title} thumb ${idx + 1}`} className="w-full h-full object-cover" />
+                  <img src={img} alt={`${p.title} photo ${idx + 1}`} className="w-full h-full object-cover" />
                 </button>
               ))}
             </div>
@@ -442,6 +794,7 @@ export default function PropertyDetailPage({
                     href={whatsappUrl}
                     target="_blank"
                     rel="noopener noreferrer"
+                    onClick={handleTrackContactUnlock}
                     className="w-full py-3 px-4 bg-forest-700 hover:bg-forest-800 text-white rounded-xl font-semibold text-[14px] flex items-center justify-center gap-2 shadow-sm transition-all text-center block"
                   >
                     Chat on WhatsApp Direct →
@@ -540,7 +893,7 @@ export default function PropertyDetailPage({
                       placeholder="e.g. Chinedu Okafor"
                       value={regName}
                       onChange={(e) => setRegName(e.target.value)}
-                      className="w-full px-3.5 py-2.5 bg-paper-100 border border-ink/10 rounded-xl text-[15px] text-ink focus:outline-none focus:ring-2 focus:ring-amber-500"
+                      className="w-full px-3.5 py-2.5 bg-paper-100 border border-ink/10 rounded-xl text-base sm:text-sm text-ink focus:outline-none focus:ring-2 focus:ring-amber-500"
                     />
                   </div>
 
@@ -554,7 +907,7 @@ export default function PropertyDetailPage({
                       placeholder="e.g. 0803 123 4567"
                       value={regPhone}
                       onChange={(e) => setRegPhone(e.target.value)}
-                      className="w-full px-3.5 py-2.5 bg-paper-100 border border-ink/10 rounded-xl text-[15px] text-ink focus:outline-none focus:ring-2 focus:ring-amber-500"
+                      className="w-full px-3.5 py-2.5 bg-paper-100 border border-ink/10 rounded-xl text-base sm:text-sm text-ink focus:outline-none focus:ring-2 focus:ring-amber-500"
                     />
                   </div>
 
@@ -568,7 +921,7 @@ export default function PropertyDetailPage({
                       placeholder="e.g. chinedu@example.com"
                       value={regEmail}
                       onChange={(e) => setRegEmail(e.target.value)}
-                      className="w-full px-3.5 py-2.5 bg-paper-100 border border-ink/10 rounded-xl text-[15px] text-ink focus:outline-none focus:ring-2 focus:ring-amber-500"
+                      className="w-full px-3.5 py-2.5 bg-paper-100 border border-ink/10 rounded-xl text-base sm:text-sm text-ink focus:outline-none focus:ring-2 focus:ring-amber-500"
                     />
                   </div>
 
@@ -624,7 +977,7 @@ export default function PropertyDetailPage({
                   </div>
                   <h4 className="font-serif text-xl text-ink">Inspection Request Sent!</h4>
                   <p className="text-[14px] text-ink-600 max-w-xs mx-auto leading-relaxed">
-                    The mandate holder has received your request and will confirm your viewing slot within 24 hours under the RentOra SLA.
+                    The mandate holder has received your request and will confirm your viewing slot within 24 hours under the MyRentNest SLA.
                   </p>
                   <button
                     type="button"
@@ -651,7 +1004,7 @@ export default function PropertyDetailPage({
                       required
                       value={proposedDate}
                       onChange={(e) => setProposedDate(e.target.value)}
-                      className="w-full px-3.5 py-2.5 bg-paper-100 border border-ink/10 rounded-xl text-[15px] text-ink focus:outline-none focus:ring-2 focus:ring-amber-500"
+                      className="w-full px-3.5 py-2.5 bg-paper-100 border border-ink/10 rounded-xl text-base sm:text-sm text-ink focus:outline-none focus:ring-2 focus:ring-amber-500"
                     />
                   </div>
 
@@ -662,7 +1015,7 @@ export default function PropertyDetailPage({
                     <select
                       value={proposedSlot}
                       onChange={(e) => setProposedSlot(e.target.value)}
-                      className="w-full px-3.5 py-2.5 bg-paper-100 border border-ink/10 rounded-xl text-[15px] text-ink focus:outline-none focus:ring-2 focus:ring-amber-500 cursor-pointer"
+                      className="w-full px-3.5 py-2.5 bg-paper-100 border border-ink/10 rounded-xl text-base sm:text-sm text-ink focus:outline-none focus:ring-2 focus:ring-amber-500 cursor-pointer"
                     >
                       <option value="10:00 AM - 12:00 PM">Morning (10:00 AM – 12:00 PM)</option>
                       <option value="12:00 PM - 02:00 PM">Afternoon (12:00 PM – 02:00 PM)</option>
@@ -724,6 +1077,156 @@ export default function PropertyDetailPage({
           </div>
         )}
       </div>
+
+      {/* Mobile Sticky Contact & Inspection Dock */}
+      <div className="lg:hidden fixed bottom-0 inset-x-0 z-40 bg-white/95 backdrop-blur-md border-t border-ink/10 px-4 py-3 shadow-[0_-8px_30px_rgba(0,0,0,0.08)]">
+        <div className="flex items-center justify-between gap-3">
+          <div>
+            <span className="text-[10px] text-ink-600 block uppercase font-mono tracking-wider">
+              {isSale ? 'Outright Price' : 'Annual Rent'}
+            </span>
+            <div className="flex items-baseline gap-1">
+              <span className="text-xl font-bold font-serif text-ink tracking-tight">
+                ₦{p.rent_price.toLocaleString()}
+              </span>
+              {!isSale && <span className="text-xs text-ink-600 font-sans">/ yr</span>}
+            </div>
+            <span className="text-[10px] font-semibold text-forest-700 block">
+              ✓ ₦0 Inspection Fee
+            </span>
+          </div>
+
+          <div className="flex items-center gap-2">
+            {isRegistered ? (
+              <>
+                <button
+                  type="button"
+                  onClick={() => setShowInspectionModal(true)}
+                  className="px-3.5 py-2.5 rounded-xl border border-ink/15 text-xs font-semibold text-ink hover:bg-paper-100 transition-colors cursor-pointer"
+                >
+                  Schedule Free
+                </button>
+                <a
+                  href={whatsappUrl}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="px-4 py-2.5 rounded-xl bg-forest-700 hover:bg-forest-800 text-white font-semibold text-xs tracking-tight shadow-sm active:scale-95 transition-all flex items-center gap-1.5"
+                >
+                  <span>WhatsApp</span>
+                  <span>→</span>
+                </a>
+              </>
+            ) : (
+              <button
+                type="button"
+                onClick={() => setShowRegisterModal(true)}
+                className="px-5 py-2.5 rounded-xl bg-ink hover:bg-ink-800 text-amber-300 font-semibold text-xs tracking-tight shadow-sm active:scale-95 transition-all cursor-pointer"
+              >
+                Reveal Contact →
+              </button>
+            )}
+          </div>
+        </div>
+      </div>
+
+      {/* Fullscreen Photo Gallery Lightbox */}
+      {lightboxIdx !== null && p.images[lightboxIdx] && (
+        <div
+          className="fixed inset-0 z-[70] bg-black/95 backdrop-blur-md flex flex-col justify-between p-4 sm:p-6 select-none"
+          role="dialog"
+          aria-modal="true"
+          aria-label="Property photo gallery lightbox"
+          onClick={() => setLightboxIdx(null)}
+        >
+          <div className="flex items-center justify-between text-white">
+            <div>
+              <p className="font-serif text-base sm:text-lg font-medium">{p.title}</p>
+              <p className="text-xs text-white/70">
+                Photo {lightboxIdx + 1} of {p.images.length} · {p.area}, {p.state}
+              </p>
+            </div>
+            <button
+              type="button"
+              onClick={() => setLightboxIdx(null)}
+              aria-label="Close fullscreen gallery"
+              className="rounded-full bg-white/15 hover:bg-white/25 px-4 py-2 text-xs font-semibold text-white cursor-pointer"
+            >
+              Close ✕
+            </button>
+          </div>
+
+          <div
+            className="relative flex-1 flex items-center justify-center my-4"
+            onClick={(e) => e.stopPropagation()}
+          >
+            {p.images.length > 1 && (
+              <button
+                type="button"
+                onClick={() => {
+                  const next = (lightboxIdx - 1 + p.images.length) % p.images.length;
+                  setLightboxIdx(next);
+                  setSelectedImg(next);
+                }}
+                aria-label="Previous fullscreen photo"
+                className="absolute left-2 sm:left-4 z-10 w-11 h-11 rounded-full bg-white/15 hover:bg-white/30 text-white flex items-center justify-center cursor-pointer"
+              >
+                <svg className="w-6 h-6" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth="2.5">
+                  <path strokeLinecap="round" strokeLinejoin="round" d="M15 19l-7-7 7-7" />
+                </svg>
+              </button>
+            )}
+
+            <img
+              src={p.images[lightboxIdx]}
+              alt={`${p.title} photo ${lightboxIdx + 1}`}
+              className="max-h-[72vh] max-w-full w-auto object-contain rounded-xl shadow-2xl"
+            />
+
+            {p.images.length > 1 && (
+              <button
+                type="button"
+                onClick={() => {
+                  const next = (lightboxIdx + 1) % p.images.length;
+                  setLightboxIdx(next);
+                  setSelectedImg(next);
+                }}
+                aria-label="Next fullscreen photo"
+                className="absolute right-2 sm:right-4 z-10 w-11 h-11 rounded-full bg-white/15 hover:bg-white/30 text-white flex items-center justify-center cursor-pointer"
+              >
+                <svg className="w-6 h-6" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth="2.5">
+                  <path strokeLinecap="round" strokeLinejoin="round" d="M9 5l7 7-7 7" />
+                </svg>
+              </button>
+            )}
+          </div>
+
+          {p.images.length > 1 && (
+            <div
+              className="flex items-center justify-center gap-2 overflow-x-auto pb-1"
+              onClick={(e) => e.stopPropagation()}
+            >
+              {p.images.map((img, idx) => (
+                <button
+                  key={idx}
+                  type="button"
+                  onClick={() => {
+                    setLightboxIdx(idx);
+                    setSelectedImg(idx);
+                  }}
+                  aria-label={`Select photo ${idx + 1} in lightbox`}
+                  className={`relative h-14 w-20 shrink-0 rounded-lg overflow-hidden border-2 transition-all cursor-pointer ${
+                    lightboxIdx === idx
+                      ? 'border-amber-400 scale-105'
+                      : 'border-transparent opacity-60 hover:opacity-100'
+                  }`}
+                >
+                  <img src={img} alt="" className="w-full h-full object-cover" />
+                </button>
+              ))}
+            </div>
+          )}
+        </div>
+      )}
     </div>
   );
 }
