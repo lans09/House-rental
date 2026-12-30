@@ -74,7 +74,7 @@ test.describe('TestCraft-Style Comprehensive UI Flows & Multi-Persona User Cases
 
     // 4. Open Seeker Dashboard -> Check Scheduled Inspections & Activity Timeline
     await page.goto('/dashboard');
-    await expect(page.getByText('Verified Seeker Desk')).toBeVisible();
+    await expect(page.getByText('Seeker Account')).toBeVisible();
     await page.getByRole('button', { name: /Activity & Alerts/i }).click();
     await expect(page.getByText('Activity & Notification Timeline')).toBeVisible();
     await expect(page.getByText(/Viewing logged \(₦0 Fee\)/i).first()).toBeVisible();
@@ -88,7 +88,7 @@ test.describe('TestCraft-Style Comprehensive UI Flows & Multi-Persona User Cases
     await page.getByPlaceholder('Obinna', { exact: true }).fill('Adaeze');
     await page.getByPlaceholder('Eze', { exact: true }).fill('Okafor');
     await page.getByPlaceholder('obinna@example.com').fill(testEmail);
-    await page.getByPlaceholder('0803 000 0000').fill('+234 806 222 4411');
+    await page.getByPlaceholder('e.g. 0803 123 4567').fill('+234 806 222 4411');
     await page.getByPlaceholder('At least 6 characters').fill('StrongPass123');
     await page.getByRole('button', { name: /Create account & list a property/i }).click();
 
@@ -145,11 +145,11 @@ test.describe('TestCraft-Style Comprehensive UI Flows & Multi-Persona User Cases
     // 2. Open /admin -> Reject wrong passcode -> Unlock with MyRentNest@2026 -> Inspect Admin Desk
     await page.goto('/admin');
     await page.getByPlaceholder('Enter admin password').fill('WrongPasscode');
-    await page.getByRole('button', { name: /Unlock Compliance Desk/i }).click();
+    await page.getByRole('button', { name: /Sign in to Admin Desk/i }).click();
     await expect(page.getByText(/Invalid admin email or compliance passcode/i)).toBeVisible();
 
     await page.getByPlaceholder('Enter admin password').fill('MyRentNest@2026');
-    await page.getByRole('button', { name: /Unlock Compliance Desk/i }).click();
+    await page.getByRole('button', { name: /Sign in to Admin Desk/i }).click();
     await expect(page.getByText('Admin Desk.')).toBeVisible();
 
     // Urgent alert pill displays the fraud report at the top of Admin Desk
@@ -188,11 +188,11 @@ test.describe('TestCraft-Style Comprehensive UI Flows & Multi-Persona User Cases
       window.dispatchEvent(new CustomEvent('houseone-store-updated'));
     });
     await page.goto('/admin');
-    await expect(page.getByText('Admin verification required')).toBeVisible();
+    await expect(page.getByText('Admin Sign In.')).toBeVisible();
 
     // 3. Authenticate with real compliance passcode -> open Support tab -> reply to enquiry
     await page.getByPlaceholder('Enter admin password').fill('MyRentNest@2026');
-    await page.getByRole('button', { name: /Unlock Compliance Desk/i }).click();
+    await page.getByRole('button', { name: /Sign in to Admin Desk/i }).click();
     await expect(page.getByText('Admin Desk.')).toBeVisible();
 
     await page.getByRole('button', { name: /^Support/i }).click();

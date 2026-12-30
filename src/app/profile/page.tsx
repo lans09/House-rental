@@ -4,6 +4,7 @@ import React, { useState, useEffect } from 'react';
 import Link from 'next/link';
 import { useAuth } from '@/context/AuthContext';
 import { HouseOneStore, MemberRecord } from '@/lib/admin-store';
+import { EmailVerificationPill } from '@/components/EmailVerificationPill';
 
 export default function ProfilePage() {
   const { user, signIn } = useAuth();
@@ -104,6 +105,8 @@ export default function ProfilePage() {
               </Link>
             </div>
           </div>
+
+          <EmailVerificationPill className="mt-4" />
 
           {/* Navigation Tabs */}
           <nav className="mt-8 flex items-center gap-6 border-b border-ink/10 text-sm font-semibold">

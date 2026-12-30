@@ -1,21 +1,8 @@
 import React from 'react';
 import Link from 'next/link';
 import { HomeSearch } from '@/components/HomeSearch';
+import { HomeNewListings } from '@/components/HomeNewListings';
 import { UliLine } from '@/components/UliLine';
-
-const LISTINGS = [
-  {
-    slug: 'executive-4-bed-duplex-new-owerri',
-    image: '/images/owerri-new-duplex.jpg',
-    purpose: 'For rent',
-    price: '₦4,500,000',
-    per: 'a year',
-    title: 'Executive 4-Bedroom Serviced Duplex',
-    area: 'New Owerri, Imo',
-    specs: '4 bed · 4 bath · parking for 3 · prepaid meter',
-    verified: 'Mandate & papers confirmed',
-  },
-];
 
 const CITIES = [
   { name: 'Enugu', areas: 'Independence Layout, GRA, Trans-Ekulu', count: 128, image: '/images/enugu-flagship-mansion.jpg', href: '/properties?state=Enugu' },
@@ -48,8 +35,7 @@ const STEPS = [
 const RECEIPT = [
   { label: 'Rent, 1 year', value: '₦1,800,000' },
   { label: 'Caution (you get it back)', value: '₦180,000' },
-  { label: 'Agreement', value: '₦180,000' },
-  { label: 'Agency', value: '₦180,000' },
+  { label: 'Legal / Agreement', value: '₦180,000' },
   { label: 'Inspection / viewing fee', value: '₦0' },
 ];
 
@@ -109,8 +95,8 @@ export default function HomePage() {
 
           <dl className="mt-8 grid max-w-lg grid-cols-3 gap-2 border-t border-ink/10 pt-5 sm:mt-10 sm:gap-6 sm:pt-6">
             <div>
-              <dt className="text-[11px] leading-tight text-ink-600 sm:text-[13px]">Verified listings</dt>
-              <dd className="mt-1 font-serif text-2xl text-ink sm:text-3xl">484</dd>
+              <dt className="text-[11px] leading-tight text-ink-600 sm:text-[13px]">Document-vetted</dt>
+              <dd className="mt-1 font-serif text-2xl text-ink sm:text-3xl">100%</dd>
             </div>
             <div>
               <dt className="text-[11px] leading-tight text-ink-600 sm:text-[13px]">Inspection fee</dt>
@@ -129,15 +115,15 @@ export default function HomePage() {
           <div className="relative aspect-[4/5] overflow-hidden rounded-b-[28px] rounded-t-[999px] bg-ink-800 shadow-xl">
             <img
               src="/images/hero-luxury-villa-dusk.jpg"
-              alt="A modern duplex at dusk in Independence Layout, Enugu"
+              alt="A modern duplex at dusk in New Owerri"
               className="h-full w-full object-cover"
             />
           </div>
 
           <div className="absolute -bottom-5 left-3 right-3 rounded-2xl bg-white p-3.5 shadow-[0_20px_50px_-20px_rgba(22,20,15,0.45)] sm:-bottom-6 sm:-left-10 sm:right-auto sm:w-[290px] sm:p-4">
-            <p className="text-[12px] sm:text-[13px] text-ink-600">5-bedroom duplex · Independence Layout</p>
+            <p className="text-[12px] sm:text-[13px] text-ink-600">4-bedroom duplex · New Owerri</p>
             <p className="mt-0.5 sm:mt-1 font-serif text-xl sm:text-2xl text-ink">
-              ₦8,500,000 <span className="font-sans text-[13px] sm:text-[14px] text-ink-600">a year</span>
+              ₦4,500,000 <span className="font-sans text-[13px] sm:text-[14px] text-ink-600">a year</span>
             </p>
             <p className="mt-1.5 sm:mt-2 text-[12px] sm:text-[13px] font-medium text-forest-700">✓ Direct landlord mandate & title verified</p>
           </div>
@@ -191,7 +177,7 @@ export default function HomePage() {
                 ))}
                 <div className="flex items-baseline justify-between pt-4 sm:pt-5">
                   <dt className="text-[14px] sm:text-[15px] font-semibold">Total to move in</dt>
-                  <dd className="font-serif text-2xl sm:text-3xl tabular-nums text-amber-300">₦2,340,000</dd>
+                  <dd className="font-serif text-2xl sm:text-3xl tabular-nums text-amber-300">₦2,160,000</dd>
                 </div>
               </dl>
 
@@ -212,32 +198,7 @@ export default function HomePage() {
           </Link>
         </div>
 
-        <div className="mt-8 sm:mt-10 grid gap-y-8 sm:gap-x-6 sm:gap-y-12 sm:grid-cols-2 lg:grid-cols-3">
-          {LISTINGS.map((l) => (
-            <Link key={l.slug} href={`/properties/${l.slug}`} className="group block">
-              <div className="relative aspect-[4/3] overflow-hidden rounded-2xl bg-paper-100 shadow-sm">
-                <img
-                  src={l.image}
-                  alt={`${l.title} in ${l.area}`}
-                  className="h-full w-full object-cover transition-transform duration-500 group-hover:scale-[1.03]"
-                />
-                <span className="absolute left-3 top-3 rounded-full bg-white px-3 py-1 text-[12px] sm:text-[13px] font-semibold text-ink shadow-sm">
-                  {l.purpose}
-                </span>
-              </div>
-              <div className="mt-3.5 sm:mt-4">
-                <p className="font-serif text-xl sm:text-2xl text-ink">
-                  {l.price} {l.per && <span className="font-sans text-[13px] sm:text-[14px] text-ink-600">{l.per}</span>}
-                </p>
-                <p className="mt-1 text-[15px] sm:text-[16px] font-semibold text-ink group-hover:underline group-hover:decoration-amber-400 group-hover:underline-offset-4">
-                  {l.title}, {l.area}
-                </p>
-                <p className="mt-0.5 sm:mt-1 text-[13px] sm:text-[14px] text-ink-600">{l.specs}</p>
-                <p className="mt-1.5 sm:mt-2 text-[12px] sm:text-[13px] font-medium text-forest-700">✓ {l.verified}</p>
-              </div>
-            </Link>
-          ))}
-        </div>
+        <HomeNewListings />
       </section>
 
       {/* ───────────── How it works ───────────── */}
@@ -287,7 +248,7 @@ export default function HomePage() {
             <h2 className="font-serif text-3xl leading-tight tracking-[-0.01em] text-ink sm:text-4xl lg:text-5xl">
               All cities,
               <br />
-              <span className="italic">verified listing.</span>
+              <span className="italic">verified listings.</span>
             </h2>
             <p className="mt-3 sm:mt-4 max-w-sm text-[15px] sm:text-[17px] leading-relaxed text-ink-600">
               Every property across all featured cities is backed by direct landlord mandates and verified ownership documents before it appears here.
@@ -303,10 +264,9 @@ export default function HomePage() {
                     <p className="font-serif text-2xl text-ink transition-colors group-hover:text-amber-600 sm:text-4xl">{c.name}</p>
                     <p className="mt-0.5 truncate text-[13px] sm:text-[14px] text-ink-600">{c.areas}</p>
                   </div>
-                  <p className="shrink-0 text-right text-[13px] sm:text-[14px] text-ink-600">
-                    <span className="block font-serif text-xl sm:text-2xl text-ink">{c.count}</span>
-                    homes
-                  </p>
+                  <span className="shrink-0 text-[13px] sm:text-[14px] font-semibold text-ink-600 group-hover:text-ink">
+                    Explore
+                  </span>
                   <span className="text-lg sm:text-xl text-ink transition-transform group-hover:translate-x-1" aria-hidden="true">
                     →
                   </span>

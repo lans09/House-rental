@@ -39,6 +39,7 @@ export interface MemberRecord {
   city: string;
   status: MemberStatus;
   joinedAt: string;
+  emailVerified?: boolean;
   phoneVerified?: boolean;
   inspectionFeePledgeSigned?: boolean;
   adminAuditNotes?: string;
@@ -130,6 +131,7 @@ export interface CatalogueItem {
   ownerEmail?: string;
   ownerCapacity?: string;
   ownerCac?: string;
+  ownerNin?: string;
   ownerPhone: string;
   status: CatalogueStatus;
   featured: boolean;
@@ -161,6 +163,27 @@ export interface ViewingRequest {
   ownerResponseNote?: string;
 }
 
+export interface SavedSearchRecord {
+  id: string;
+  userEmail: string;
+  label: string;
+  query: string;
+  state: string;
+  maxRent: number;
+  minBeds: number;
+  createdAt: string;
+}
+
+export interface PropertyReviewRecord {
+  id: string;
+  propertySlug: string;
+  reviewerName: string;
+  reviewerEmail: string;
+  rating: number;
+  comment: string;
+  createdAt: string;
+}
+
 const INITIAL_MEMBERS: MemberRecord[] = [
   {
     id: 'mem-1',
@@ -173,161 +196,7 @@ const INITIAL_MEMBERS: MemberRecord[] = [
     city: 'Enugu',
     status: 'active',
     joinedAt: '2026-09-01',
-  },
-  {
-    id: 'mem-2',
-    firstName: 'Emeka',
-    lastName: 'Eze',
-    email: 'chief.eze@ezeholdings.ng',
-    phone: '+234 803 000 0018',
-    role: 'owner',
-    listerType: 'landlord',
-    businessName: 'Chief Emeka Eze (Direct Landlord)',
-    city: 'Enugu',
-    status: 'active',
-    joinedAt: '2026-09-14',
-    phoneVerified: true,
-    inspectionFeePledgeSigned: true,
-    adminAuditNotes: 'Direct property owner of duplex units in Trans-Ekulu. Title deed & signed pricing schedule verified.',
-    kycDocuments: [
-      {
-        id: 'kyc-2-1',
-        name: 'Registered_Deed_of_Conveyance_TransEkulu.pdf',
-        sizeBytes: 1024 * 720,
-        mimeType: 'application/pdf',
-        dataUrl: '/images/onitsha-gra-luxury-duplex.jpg',
-        uploadedAt: '2026-09-14',
-        category: 'deed_of_assignment',
-        categoryLabel: 'Registered Deed of Conveyance / Title',
-        verificationStatus: 'verified',
-      },
-      {
-        id: 'kyc-2-2',
-        name: 'Compound_Utility_Meter_Bill.pdf',
-        sizeBytes: 1024 * 310,
-        mimeType: 'application/pdf',
-        dataUrl: '/images/enugu-flagship-mansion.jpg',
-        uploadedAt: '2026-09-14',
-        category: 'utility_bill',
-        categoryLabel: 'Compound Electricity Bill (Proof of Location)',
-        verificationStatus: 'verified',
-      },
-    ],
-  },
-  {
-    id: 'mem-3',
-    firstName: 'Kenechukwu',
-    lastName: 'Udeh',
-    email: 'kenechukwu@coalcityestates.ng',
-    phone: '+234 806 412 8890',
-    role: 'owner',
-    listerType: 'agent',
-    businessName: 'Coal City Homes (Independent Agent)',
-    city: 'Enugu',
-    status: 'active',
-    joinedAt: '2026-10-15',
-    phoneVerified: true,
-    inspectionFeePledgeSigned: true,
-    adminAuditNotes: 'Direct agent mandate for Golf Estate terrace. Signed Landlord Mandate Letter attached. ₦0 viewing fee pledge confirmed.',
-    kycDocuments: [
-      {
-        id: 'kyc-3-1',
-        name: 'Direct_Landlord_Signed_Mandate_Letter.pdf',
-        sizeBytes: 1024 * 650,
-        mimeType: 'application/pdf',
-        dataUrl: '/images/enugu-flagship-mansion.jpg',
-        uploadedAt: '2026-10-15',
-        category: 'mandate_letter',
-        categoryLabel: 'Signed Direct Landlord Mandate Letter',
-        verificationStatus: 'verified',
-      },
-      {
-        id: 'kyc-3-2',
-        name: 'Golf_Estate_Approved_Building_Plan.pdf',
-        sizeBytes: 1024 * 890,
-        mimeType: 'application/pdf',
-        dataUrl: '/images/awka-ngozika-duplex.jpg',
-        uploadedAt: '2026-10-15',
-        category: 'building_plan',
-        categoryLabel: 'Approved Building Plan',
-        verificationStatus: 'verified',
-      },
-      {
-        id: 'kyc-3-3',
-        name: 'Proof_of_Address_Electricity_Bill.pdf',
-        sizeBytes: 1024 * 410,
-        mimeType: 'application/pdf',
-        dataUrl: '/images/owerri-luxury-duplex.jpg',
-        uploadedAt: '2026-10-16',
-        category: 'utility_bill',
-        categoryLabel: 'Recent Utility Bill (Proof of Address)',
-        verificationStatus: 'verified',
-      },
-    ],
-  },
-  {
-    id: 'mem-4',
-    firstName: 'Chidinma',
-    lastName: 'Obi',
-    email: 'chidinma@nigerbridge.ng',
-    phone: '+234 809 555 2109',
-    role: 'owner',
-    listerType: 'caretaker',
-    businessName: 'Family Property Caretaker',
-    city: 'Onitsha',
-    status: 'active',
-    joinedAt: '2026-10-16',
-    phoneVerified: true,
-    inspectionFeePledgeSigned: true,
-    adminAuditNotes: 'Authorized family caretaker for GRA Onitsha villa. Signed authorization letter on file.',
-    kycDocuments: [
-      {
-        id: 'kyc-4-1',
-        name: 'Signed_Family_Caretaker_Authorization.pdf',
-        sizeBytes: 1024 * 590,
-        mimeType: 'application/pdf',
-        dataUrl: '/images/onitsha-gra-luxury-duplex.jpg',
-        uploadedAt: '2026-10-16',
-        category: 'mandate_letter',
-        categoryLabel: 'Signed Landlord / Family Authorization Letter',
-        verificationStatus: 'verified',
-      },
-      {
-        id: 'kyc-4-2',
-        name: 'GRA_Onitsha_Deed_of_Assignment.pdf',
-        sizeBytes: 1024 * 810,
-        mimeType: 'application/pdf',
-        dataUrl: '/images/onitsha-gra-luxury-duplex.jpg',
-        uploadedAt: '2026-10-16',
-        category: 'deed_of_assignment',
-        categoryLabel: 'Registered Deed of Assignment',
-        verificationStatus: 'unverified',
-      },
-    ],
-  },
-  {
-    id: 'mem-5',
-    firstName: 'Obinna',
-    lastName: 'Okeke',
-    email: 'obinna.okeke@gmail.com',
-    phone: '+234 803 771 2345',
-    role: 'seeker',
-    city: 'Enugu',
-    status: 'active',
-    joinedAt: '2026-10-12',
-  },
-  {
-    id: 'mem-6',
-    firstName: 'Ngozi',
-    lastName: 'Okafor',
-    email: 'ngozi.okafor@yahoo.com',
-    phone: '+234 802 904 1120',
-    role: 'owner',
-    listerType: 'landlord',
-    businessName: 'Direct Landlord',
-    city: 'Enugu',
-    status: 'active',
-    joinedAt: '2026-09-28',
+    emailVerified: true,
   },
 ];
 
@@ -441,11 +310,13 @@ const INITIAL_SUPPORT_TICKETS: SupportTicketRecord[] = [
 ];
 
 const KEYS = {
-  MEMBERS: 'houseone_clean_members_v4',
+  MEMBERS: 'houseone_clean_members_v5',
   CATALOGUE: 'houseone_clean_catalogue_v5',
   VIEWINGS: 'houseone_clean_viewings_v5',
   NOTIFICATIONS: 'houseone_notifications_v1',
   SUPPORT_TICKETS: 'houseone_support_tickets_v1',
+  SAVED_SEARCHES: 'houseone_saved_searches_v1',
+  REVIEWS: 'houseone_property_reviews_v1',
 };
 
 function read<T>(key: string, fallback: T): T {
@@ -776,5 +647,75 @@ export const HouseOneStore = {
     });
     HouseOneStore.saveSupportTickets(next);
     return updatedItem;
+  },
+
+  findDuplicateCatalogueItem: (input: {
+    state: string;
+    area: string;
+    address: string;
+    bedrooms: number;
+  }): CatalogueItem | undefined => {
+    const norm = (v: string) => v.trim().toLowerCase().replace(/\s+/g, ' ');
+    const targetAddr = norm(input.address);
+    const targetArea = norm(input.area);
+    const targetState = norm(input.state);
+    if (!targetAddr) return undefined;
+    return HouseOneStore.getCatalogue().find(
+      (item) =>
+        item.status !== 'unpublished' &&
+        norm(item.state) === targetState &&
+        norm(item.area) === targetArea &&
+        norm(item.address) === targetAddr &&
+        Number(item.bedrooms) === Number(input.bedrooms)
+    );
+  },
+
+  getSavedSearches: (userEmail?: string): SavedSearchRecord[] => {
+    const all = read<SavedSearchRecord[]>(KEYS.SAVED_SEARCHES, []);
+    if (!userEmail) return all;
+    const target = userEmail.trim().toLowerCase();
+    return all.filter((s) => s.userEmail === target);
+  },
+
+  addSavedSearch: (
+    input: Omit<SavedSearchRecord, 'id' | 'createdAt'>
+  ): SavedSearchRecord => {
+    const all = read<SavedSearchRecord[]>(KEYS.SAVED_SEARCHES, []);
+    const record: SavedSearchRecord = {
+      ...input,
+      id: `ss-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+      userEmail: input.userEmail.trim().toLowerCase(),
+      createdAt: new Date().toISOString(),
+    };
+    write(KEYS.SAVED_SEARCHES, [record, ...all].slice(0, 100));
+    return record;
+  },
+
+  deleteSavedSearch: (id: string) => {
+    const all = read<SavedSearchRecord[]>(KEYS.SAVED_SEARCHES, []);
+    write(
+      KEYS.SAVED_SEARCHES,
+      all.filter((s) => s.id !== id)
+    );
+  },
+
+  getPropertyReviews: (propertySlug: string): PropertyReviewRecord[] => {
+    const all = read<PropertyReviewRecord[]>(KEYS.REVIEWS, []);
+    return all.filter((r) => r.propertySlug === propertySlug);
+  },
+
+  addPropertyReview: (
+    input: Omit<PropertyReviewRecord, 'id' | 'createdAt'>
+  ): PropertyReviewRecord => {
+    const all = read<PropertyReviewRecord[]>(KEYS.REVIEWS, []);
+    const record: PropertyReviewRecord = {
+      ...input,
+      id: `rev-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+      reviewerEmail: input.reviewerEmail.trim().toLowerCase(),
+      rating: Math.min(5, Math.max(1, Math.round(input.rating))),
+      createdAt: new Date().toISOString(),
+    };
+    write(KEYS.REVIEWS, [record, ...all].slice(0, 300));
+    return record;
   },
 };

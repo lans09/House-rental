@@ -16,11 +16,12 @@ import {
 import { DocumentUploader } from '@/components/FileUploadZone';
 import { DocumentViewerModal } from '@/components/DocumentViewerModal';
 import { AmbientAlertPill } from '@/components/AmbientAlertPill';
+import { EmailVerificationPill } from '@/components/EmailVerificationPill';
 import { pushInAppNotification } from '@/lib/notifications';
 
 function DashboardContent() {
   const router = useRouter();
-  const { user, isAuthenticated, signOut, signIn } = useAuth();
+  const { user, isAuthenticated, signOut } = useAuth();
 
   const [activeTab, setActiveTab] = useState<'properties' | 'viewings' | 'kyc' | 'saved' | 'activity'>('properties');
   const [catalogue, setCatalogue] = useState<CatalogueItem[]>([]);
@@ -222,15 +223,6 @@ function DashboardContent() {
     }
   };
 
-  const switchAccount = (role: 'seeker' | 'owner') => {
-    const allMembers = HouseOneStore.getMembers();
-    const matched = allMembers.find((m) => m.role === role);
-    if (matched) {
-      signIn(matched);
-      setActiveTab(role === 'owner' ? 'properties' : 'viewings');
-    }
-  };
-
   // If not signed in
   if (!isAuthenticated || !user) {
     return (
@@ -242,7 +234,7 @@ function DashboardContent() {
             </span>
             <h1 className="text-2xl font-bold text-ink tracking-tight">Sign in to your dashboard</h1>
             <p className="text-xs text-ink-600 leading-relaxed">
-              Access your verified rental listings, direct mandate paperwork, or scheduled inspection appointments.
+              Access your verified rental listings, ownership documents, or scheduled viewing appointments.
             </p>
           </div>
 
@@ -259,28 +251,6 @@ function DashboardContent() {
             >
               Register New Account
             </Link>
-          </div>
-
-          <div className="pt-4 border-t border-ink/10 text-left space-y-2">
-            <span className="text-xs font-semibold text-ink-600 block">
-              Quick Preview Mode:
-            </span>
-            <div className="flex gap-2">
-              <button
-                type="button"
-                onClick={() => switchAccount('owner')}
-                className="flex-1 py-2 px-3 rounded-lg bg-paper border border-ink/10 text-xs font-medium text-ink hover:border-ink cursor-pointer text-center"
-              >
-                Landlord (Chief Eze)
-              </button>
-              <button
-                type="button"
-                onClick={() => switchAccount('seeker')}
-                className="flex-1 py-2 px-3 rounded-lg bg-paper border border-ink/10 text-xs font-medium text-ink hover:border-ink cursor-pointer text-center"
-              >
-                Seeker (Obinna)
-              </button>
-            </div>
           </div>
         </div>
       </div>
@@ -303,7 +273,7 @@ function DashboardContent() {
             <div className="space-y-2 max-w-2xl">
               <div className="flex items-center gap-2 text-xs font-medium text-ink-600">
                 <span className="text-forest-800 font-semibold uppercase">
-                  {isOwner ? 'Direct Mandate Desk' : 'Verified Seeker Desk'}
+                  {isOwner ? 'Owner Account' : 'Seeker Account'}
                 </span>
                 <span>·</span>
                 <span>Ref: {user.id}</span>
@@ -320,6 +290,8 @@ function DashboardContent() {
                   ? `${user.listerType === 'landlord' ? 'Direct Property Owner (Landlord)' : user.listerType === 'agent' ? 'Authorized Independent Agent' : 'Family Caretaker'} · ₦0 Inspection Fee Guarantee Active`
                   : 'Manage your inspection appointments, viewing slots & shortlisted rental homes'}
               </p>
+
+              <EmailVerificationPill className="mt-2" />
             </div>
 
             <div className="flex items-center gap-3 shrink-0">
@@ -910,6 +882,74 @@ function DashboardContent() {
                 ))}
               </div>
             )}
+
+            {/* Saved Searches */}
+            <div className="pt-8 border-t border-ink/10 space-y-4">
+              <div className="flex items-center justify-between">
+                <div>
+                  <h3 className="font-serif text-xl text-ink">Saved Searches</h3>
+                  <p className="text-xs text-ink-600 mt-0.5">
+                    Re-run your favorite city &amp; budget filters in one tap.
+                  </p>
+                </div>
+                <Link
+                  href="/properties"
+                  className="text-xs font-semibold text-forest-800 underline hover:text-ink"
+                >
+                  + New Search
+                </Link>
+              </div>
+              {(() => {
+                const searches = HouseOneStore.getSavedSearches(user.email);
+                if (searches.length === 0) {
+                  return (
+                    <p className="text-xs text-ink-600">
+                      No saved searches yet. Click &ldquo;Save this search&rdquo; on the catalogue page to save your filters.
+                    </p>
+                  );
+                }
+                return (
+                  <div className="grid gap-3 sm:grid-cols-2">
+                    {searches.map((s) => {
+                      const params = new URLSearchParams();
+                      if (s.query) params.set('q', s.query);
+                      if (s.state) params.set('state', s.state);
+                      return (
+                        <div
+                          key={s.id}
+                          className="rounded-xl border border-ink/12 bg-white px-4 py-3.5 flex items-center justify-between gap-3"
+                        >
+                          <div className="min-w-0">
+                            <p className="text-sm font-semibold text-ink truncate">
+                              {s.label}
+                            </p>
+                            <p className="text-[11px] text-ink-500">
+                              Saved {new Date(s.createdAt).toLocaleDateString('en-NG')}
+                            </p>
+                          </div>
+                          <div className="flex items-center gap-2 shrink-0">
+                            <Link
+                              href={`/properties${params.toString() ? `?${params.toString()}` : ''}`}
+                              className="px-3 py-1.5 rounded-lg bg-ink text-white text-xs font-semibold hover:bg-forest-900"
+                            >
+                              Run →
+                            </Link>
+                            <button
+                              type="button"
+                              onClick={() => HouseOneStore.deleteSavedSearch(s.id)}
+                              className="px-2 py-1.5 rounded-lg border border-ink/15 text-xs text-ink-600 hover:text-red-700 cursor-pointer"
+                              aria-label="Delete saved search"
+                            >
+                              ✕
+                            </button>
+                          </div>
+                        </div>
+                      );
+                    })}
+                  </div>
+                );
+              })()}
+            </div>
           </section>
         )}
 

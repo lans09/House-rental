@@ -40,13 +40,13 @@ export function Footer() {
     <footer className="bg-paper-100 text-ink">
       <UliLine id="uli-footer" className="block h-4 w-full text-amber-500/70" />
 
-      <div className="container-x grid gap-12 py-16 md:grid-cols-[1.4fr_repeat(3,1fr)]">
-        <div className="max-w-xs space-y-5">
+      <div className="container-x grid grid-cols-2 gap-x-6 gap-y-8 py-10 sm:py-16 md:grid-cols-[1.4fr_repeat(3,1fr)] md:gap-12">
+        <div className="col-span-2 md:col-span-1 max-w-xs space-y-4 sm:space-y-5">
           <Logo />
-          <p className="text-[15px] leading-relaxed text-ink-600">
+          <p className="text-[14px] sm:text-[15px] leading-relaxed text-ink-600">
             Verified residential rentals across Nigeria, locked at the direct owner price with zero inspection fees.
           </p>
-          <div className="space-y-1 text-[15px]">
+          <div className="space-y-1 text-[14px] sm:text-[15px]">
             <p>
               <span className="text-ink-600">Support </span>
               <Link href="/support#support-enquiry-form" className="font-semibold hover:underline">
@@ -64,11 +64,11 @@ export function Footer() {
 
         {COLUMNS.map((col) => (
           <div key={col.title}>
-            <h4 className="mb-4 text-[14px] font-semibold text-ink">{col.title}</h4>
-            <ul className="space-y-2.5">
+            <h4 className="mb-3 sm:mb-4 text-[13px] sm:text-[14px] font-semibold text-ink">{col.title}</h4>
+            <ul className="space-y-2 sm:space-y-2.5">
               {col.links.map((l) => (
                 <li key={l.href}>
-                  <Link href={l.href} className="text-[15px] text-ink-600 transition-colors hover:text-ink">
+                  <Link href={l.href} className="text-[14px] sm:text-[15px] text-ink-600 transition-colors hover:text-ink">
                     {l.label}
                   </Link>
                 </li>
@@ -79,7 +79,7 @@ export function Footer() {
       </div>
 
       <div className="border-t border-ink/10">
-        <div className="container-x flex flex-col gap-2 py-6 text-[13px] text-ink-600 sm:flex-row sm:items-center sm:justify-between">
+        <div className="container-x flex flex-col gap-2 pt-5 pb-24 md:py-6 text-[13px] text-ink-600 sm:flex-row sm:items-center sm:justify-between">
           <p>© 2026 MyRentNest Technologies Nigeria Ltd.</p>
           <p>Enugu · Onitsha · Awka · Owerri · Aba · Asaba · Port Harcourt · Lagos · Abuja · ...</p>
         </div>

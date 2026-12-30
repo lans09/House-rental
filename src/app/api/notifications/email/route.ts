@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { EmailTemplateType, isDeliverableEmailAddress, sendPlatformEmail } from '@/lib/email';
+import { isAdminRequestAuthenticated } from '@/lib/auth/tokens';
 
 const ADMIN_ONLY_TEMPLATES: EmailTemplateType[] = [
   'listing_status_update',
@@ -18,8 +19,7 @@ export async function POST(request: NextRequest) {
     // Only authenticated admin officers may invoke notification dispatch directly via HTTP.
     // All user-facing emails (welcome, password_reset, listing_submitted, viewing_requested)
     // are dispatched strictly server-side from their corresponding action routes.
-    const adminCookie = request.cookies.get('rme_admin_verified')?.value;
-    if (adminCookie !== '1') {
+    if (!isAdminRequestAuthenticated(request)) {
       return NextResponse.json(
         { success: false, error: 'Unauthorized: admin verification required.' },
         { status: 401 }

@@ -54,7 +54,7 @@ export default function VerifiedInfrastructurePage() {
       tagline: 'Drive in without sinking during heavy rainy season downpours.',
       icon: '🚗',
       specs: [
-        { label: 'Tarred Access Roads', desc: 'We verify access roads from major highways and report paved vs unpaved stretch percentages accurately.' },
+        { label: 'Tarred Access Roads', desc: 'Property owners declare road access conditions upfront (paved vs unpaved), which seekers can confirm directly during their free ₦0 viewing.' },
         { label: 'Concrete Interlocking', desc: 'Non-slip compound interlocking stones that eliminate mud, dust, and car tyre slippage.' },
         { label: 'Flood-Resilient Drainage', desc: 'Covered external concrete drainage channels connected directly to municipal storm gutters.' },
         { label: 'Dedicated Parking Bays', desc: 'Numbered and allocated parking spaces for each flat or unit to prevent tenant disputes.' },
@@ -93,8 +93,8 @@ export default function VerifiedInfrastructurePage() {
             </span>
           </h1>
           <p className="text-[15px] sm:text-[17px] text-ink-600 leading-relaxed font-normal">
-            A beautiful house is uninhabitable if the water is rusty, the light never stays on, or the street floods every time it rains. 
-            Before any home earns the Verified Badge, our field inspectors physically audit and document its infrastructure.
+            A beautiful house is uninhabitable if the water is rusty, the light never stays on, or the street floods every time it rains.
+            Every listing pairs owner-submitted utility disclosures with document verification—and you can confirm meters, water, and roads in person during a free ₦0 viewing.
           </p>
         </div>
 

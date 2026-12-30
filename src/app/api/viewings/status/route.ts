@@ -1,11 +1,34 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { createAdminClient } from '@/lib/supabase/admin';
 import { isDeliverableEmailAddress, sendPlatformEmail } from '@/lib/email';
+import {
+  getAuthenticatedUserSession,
+  isAdminRequestAuthenticated,
+} from '@/lib/auth/tokens';
+import {
+  checkRateLimit,
+  rateLimitExceededResponse,
+} from '@/lib/security/rate-limit';
 
 const ALLOWED_STATUSES = ['confirmed', 'completed', 'declined'] as const;
 
 export async function POST(request: NextRequest) {
   try {
+    if (!isAdminRequestAuthenticated(request) && !getAuthenticatedUserSession(request)) {
+      return NextResponse.json(
+        { success: false, error: 'Unauthorized: please sign in to update viewing status.' },
+        { status: 401 }
+      );
+    }
+
+    const rl = checkRateLimit(request, {
+      bucket: 'viewings:status',
+      limit: 30,
+      windowMs: 10 * 60 * 1000,
+    });
+    if (!rl.allowed) {
+      return rateLimitExceededResponse(rl.retryAfterSec);
+    }
     let body: Record<string, unknown>;
     try {
       const parsed = await request.json();
@@ -74,7 +97,7 @@ export async function POST(request: NextRequest) {
   } catch (err: unknown) {
     console.error('[API /viewings/status] Error:', err);
     return NextResponse.json(
-      { success: false, error: String(err) },
+      { success: false, error: 'Unable to update viewing status right now.' },
       { status: 500 }
     );
   }

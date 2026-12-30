@@ -12,6 +12,7 @@ function LoginContent() {
   const searchParams = useSearchParams();
   const { signIn } = useAuth();
   const redirectParam = searchParams.get('redirect');
+  const resetSuccess = searchParams.get('reset') === '1';
 
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
@@ -101,30 +102,7 @@ function LoginContent() {
         return;
       }
 
-      // Admin login failures must never fall back to local member cache
-      if (res.status === 401 && normalizedEmail === 'admin@myrentnest.com') {
-        setErrorMsg(payload.error || 'Invalid admin email or compliance passcode.');
-        setSubmitting(false);
-        return;
-      }
-
-      // Local store fallback for seeded sample non-admin accounts created offline
-      const localMatch = HouseOneStore.getMembers().find(
-        (m) => m.email.toLowerCase() === normalizedEmail && m.role !== 'admin'
-      );
-
-      if (localMatch && payload.source === 'supabase') {
-        if (localMatch.status === 'suspended') {
-          setErrorMsg('This account has been suspended. Contact compliance@myrentnest.com.');
-          setSubmitting(false);
-          return;
-        }
-        signIn(localMatch);
-        setSubmitting(false);
-        routeAfterSignIn(localMatch);
-        return;
-      }
-
+      // Always reject failed sign-ins — never bypass password validation via localStorage cache
       setErrorMsg(payload.error || 'Invalid email or password. Please check your credentials.');
       setSubmitting(false);
     } catch {
@@ -134,15 +112,12 @@ function LoginContent() {
   };
 
   return (
-    <div className="container-x py-12 sm:py-20">
-      <div className="grid items-start gap-12 lg:grid-cols-[0.95fr_1.05fr] lg:gap-20">
-        {/* Left Editorial Column */}
-        <div className="space-y-7">
-          <div>
-            <p className="text-[13px] font-medium text-ink-600">
-              MyRentNest Account Access
-            </p>
-            <h1 className="mt-3 font-serif text-4xl leading-[1.06] tracking-[-0.02em] text-ink sm:text-5xl">
+    <div className="container-x py-6 sm:py-16 lg:py-20">
+      <div className="grid items-start gap-8 lg:grid-cols-[0.95fr_1.05fr] lg:gap-20">
+        {/* Left Editorial Column (Desktop above fold, Mobile cleanly beneath form) */}
+        <div className="order-2 lg:order-1 space-y-5 lg:space-y-7">
+          <div className="hidden lg:block">
+            <h1 className="font-serif text-4xl leading-[1.06] tracking-[-0.02em] text-ink sm:text-5xl">
               Welcome back to{' '}
               <span className="italic underline decoration-amber-400 decoration-4 underline-offset-4">
                 direct homes.
@@ -153,7 +128,7 @@ function LoginContent() {
             </p>
           </div>
 
-          <div className="rounded-3xl bg-white border border-ink/10 p-6 space-y-3 text-[14px] text-ink-600">
+          <div className="rounded-2xl lg:rounded-3xl bg-white/80 lg:bg-white border border-ink/10 p-5 sm:p-6 space-y-2 text-[13.5px] sm:text-[14px] text-ink-600">
             <p className="font-semibold text-ink">Zero viewing fees, always.</p>
             <p className="leading-relaxed">
               Every residence on MyRentNest lists direct owner rates alongside transparent service charge and legal fee breakdowns.
@@ -161,18 +136,26 @@ function LoginContent() {
           </div>
         </div>
 
-        {/* Right Sign-In Card */}
-        <div className="rounded-[28px] bg-white border border-ink/10 p-6 sm:p-10 lg:p-12 shadow-[0_20px_50px_-28px_rgba(22,20,15,0.16)]">
-          <div className="border-b border-ink/10 pb-5">
-            <p className="text-[12px] font-mono uppercase tracking-wider text-ink-600">
-              Member Sign In
+        {/* Right Sign-In Card (First above fold on mobile) */}
+        <div className="order-1 lg:order-2 rounded-[24px] sm:rounded-[28px] bg-white border border-ink/10 p-5 sm:p-10 lg:p-12 shadow-[0_20px_50px_-28px_rgba(22,20,15,0.16)]">
+          <div className="border-b border-ink/10 pb-4 sm:pb-5">
+            <p className="text-[11px] sm:text-[12px] font-mono uppercase tracking-wider text-forest-700 font-semibold">
+              Sign in
             </p>
-            <h2 className="mt-1 font-serif text-2xl sm:text-3xl text-ink">
-              Access your MyRentNest desk
+            <h2 className="mt-1 font-serif text-[26px] sm:text-3xl leading-[1.12] text-ink">
+              Welcome back
             </h2>
+            <p className="mt-1.5 text-[13px] text-ink-600 lg:hidden">
+              Manage your listings, viewings, and saved homes.
+            </p>
           </div>
 
-          <form onSubmit={handleSubmit} className="mt-7 space-y-5">
+          <form onSubmit={handleSubmit} className="mt-5 sm:mt-7 space-y-4 sm:space-y-5">
+            {resetSuccess && (
+              <div className="rounded-xl border border-forest-800/20 bg-forest-900/5 px-4 py-3 text-[13px] font-medium text-forest-900">
+                Your password was updated. Sign in with your new password below.
+              </div>
+            )}
             <div>
               <label className="block text-[13px] font-semibold text-ink mb-1.5">
                 Email address
@@ -180,10 +163,11 @@ function LoginContent() {
               <input
                 type="email"
                 required
+                autoComplete="email"
                 value={email}
                 onChange={(e) => setEmail(e.target.value)}
-                placeholder="you@example.com"
-                className="w-full px-4 py-3 bg-paper border border-ink/12 rounded-xl text-[15px] text-ink focus:outline-none focus:border-ink placeholder:text-ink-600/45"
+                placeholder="name@email.com"
+                className="w-full px-4 py-3 bg-paper border border-ink/12 rounded-xl text-base sm:text-[15px] text-ink focus:outline-none focus:border-ink placeholder:text-ink-600/45"
               />
             </div>
 
@@ -207,10 +191,11 @@ function LoginContent() {
                 type="password"
                 required
                 minLength={6}
+                autoComplete="current-password"
                 value={password}
                 onChange={(e) => setPassword(e.target.value)}
                 placeholder="Enter your password"
-                className="w-full px-4 py-3 bg-paper border border-ink/12 rounded-xl text-[15px] text-ink focus:outline-none focus:border-ink placeholder:text-ink-600/45"
+                className="w-full px-4 py-3 bg-paper border border-ink/12 rounded-xl text-base sm:text-[15px] text-ink focus:outline-none focus:border-ink placeholder:text-ink-600/45"
               />
             </div>
 
@@ -253,7 +238,7 @@ function LoginContent() {
               disabled={submitting}
               className="w-full rounded-full bg-amber-400 px-6 py-4 text-[15px] font-semibold text-ink transition-colors hover:bg-amber-300 disabled:opacity-50 cursor-pointer"
             >
-              {submitting ? 'Signing in...' : 'Sign in to MyRentNest →'}
+              {submitting ? 'Signing in...' : 'Sign in →'}
             </button>
           </form>
 

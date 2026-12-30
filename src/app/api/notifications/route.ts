@@ -5,11 +5,16 @@ import {
   isDeliverableEmailAddress,
   sendPlatformEmail,
 } from '@/lib/email';
+import { isAdminRequestAuthenticated } from '@/lib/auth/tokens';
+import {
+  checkRateLimit,
+  rateLimitExceededResponse,
+} from '@/lib/security/rate-limit';
 
 export async function GET(request: NextRequest) {
   const email = (request.nextUrl.searchParams.get('email') || '').trim().toLowerCase();
   const role = (request.nextUrl.searchParams.get('role') || 'seeker').trim().toLowerCase();
-  const isAdmin = request.cookies.get('rme_admin_verified')?.value === '1';
+  const isAdmin = isAdminRequestAuthenticated(request);
 
   try {
     const supabase = createAdminClient();
@@ -58,6 +63,15 @@ export async function GET(request: NextRequest) {
 
 export async function POST(request: NextRequest) {
   try {
+    const rl = checkRateLimit(request, {
+      bucket: 'notifications:post',
+      limit: 30,
+      windowMs: 10 * 60 * 1000,
+    });
+    if (!rl.allowed) {
+      return rateLimitExceededResponse(rl.retryAfterSec);
+    }
+
     const body = await request.json();
     const action = String(body.action || '').trim();
     const supabase = createAdminClient();
@@ -187,9 +201,20 @@ export async function POST(request: NextRequest) {
       const title = String(body.title || 'Verified Property').trim();
       const area = String(body.area || '').trim();
       const slug = String(body.slug || '').trim();
-      const ownerName = String(body.ownerName || 'Property Custodian').trim();
+      const ownerName = String(body.ownerName || 'Property Owner').trim();
       const rentPrice = Number(body.rentPrice || 0);
-      const totalUpfrontEstimate = Number(body.totalUpfrontEstimate || rentPrice);
+      const serviceCharge = Number(body.serviceCharge || 0);
+      const cautionFee = Number(body.cautionFee || 0);
+      const legalFeePct = body.legalFeePct !== undefined ? Number(body.legalFeePct) : 0;
+      const agencyFeePct = body.agencyFeePct !== undefined ? Number(body.agencyFeePct) : 0;
+      const imageUrl = body.imageUrl ? String(body.imageUrl) : undefined;
+      const computedMoveIn =
+        rentPrice +
+        serviceCharge +
+        cautionFee +
+        Math.round((rentPrice * legalFeePct) / 100) +
+        Math.round((rentPrice * agencyFeePct) / 100);
+      const totalUpfrontEstimate = Number(body.totalUpfrontEstimate || computedMoveIn || rentPrice);
       const notifyOwnerEmail = Boolean(body.notifyOwnerEmail ?? true);
 
       try {
@@ -237,7 +262,12 @@ export async function POST(request: NextRequest) {
               slug,
               ownerName,
               rentPrice,
+              serviceCharge,
+              cautionFee,
+              legalFeePct,
+              agencyFeePct,
               totalUpfrontEstimate,
+              imageUrl,
               audience: 'seeker',
             },
           })

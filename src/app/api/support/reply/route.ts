@@ -1,10 +1,10 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { createAdminClient } from '@/lib/supabase/admin';
 import { isDeliverableEmailAddress, sendPlatformEmail } from '@/lib/email';
+import { isAdminRequestAuthenticated } from '@/lib/auth/tokens';
 
 export async function POST(request: NextRequest) {
-  const adminCookie = request.cookies.get('rme_admin_verified')?.value;
-  if (adminCookie !== '1') {
+  if (!isAdminRequestAuthenticated(request)) {
     return NextResponse.json(
       { success: false, error: 'Unauthorized: admin verification required.' },
       { status: 401 }

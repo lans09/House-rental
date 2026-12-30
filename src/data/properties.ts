@@ -57,8 +57,8 @@ export const ALL_PROPERTIES: PropertyDetail[] = [
     service_charge: 600000,
     caution_fee: 350000,
     legal_fee_pct: 10,
-    agency_fee_pct: 10,
-    total_upfront_estimate: 6350000,
+    agency_fee_pct: 0,
+    total_upfront_estimate: 5900000,
     is_verified: true,
     is_featured: true,
     description: `Immaculate 4-bedroom serviced duplex located within the quiet, upscale residential corridor of New Owerri.

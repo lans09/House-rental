@@ -4,6 +4,8 @@ import React, { useState, useEffect, use, useRef, useCallback } from 'react';
 import Link from 'next/link';
 import { FeeBreakdownCard } from '@/components/FeeBreakdownCard';
 import { PropertyCard } from '@/components/PropertyCard';
+import { PropertyActionBar } from '@/components/PropertyActionBar';
+import { PropertyReviewsSection } from '@/components/PropertyReviewsSection';
 import { UliLine } from '@/components/UliLine';
 import { ALL_PROPERTIES, getPropertyBySlug, PropertyDetail } from '@/data/properties';
 import {
@@ -362,7 +364,12 @@ export default function PropertyDetailPage({
         slug: p.slug,
         ownerName: p.owner.name,
         rentPrice: p.rent_price,
+        serviceCharge: p.service_charge || 0,
+        cautionFee: p.caution_fee || 0,
+        legalFeePct: p.legal_fee_pct ?? 10,
+        agencyFeePct: p.agency_fee_pct ?? 0,
         totalUpfrontEstimate: p.total_upfront_estimate,
+        imageUrl: p.images?.[0],
       }),
     }).catch(() => {});
   };
@@ -480,28 +487,38 @@ export default function PropertyDetailPage({
           </div>
 
           {/* Action buttons with Registration Gating */}
-          <div className="flex items-center gap-3 shrink-0 pt-2 sm:pt-0">
+          <div className="flex flex-wrap items-center gap-2.5 shrink-0 pt-2 sm:pt-0">
             <Link
               href="/properties"
-              className="inline-flex items-center justify-center rounded-xl border border-ink/15 bg-white px-4 py-2.5 text-[14px] font-semibold text-ink shadow-sm transition-all hover:bg-paper-100"
+              className="inline-flex items-center justify-center rounded-xl border border-ink/15 bg-white px-4 py-2.5 text-[13.5px] font-semibold text-ink shadow-sm transition-all hover:bg-paper-100"
             >
               ← All homes
             </Link>
+
+            <PropertyActionBar
+              propertyTitle={p.title}
+              propertyAddress={`${p.street_address}, ${p.area}, ${p.state}`}
+              propertySlug={p.slug}
+            />
 
             {isRegistered ? (
               <a
                 href={whatsappUrl}
                 target="_blank"
                 rel="noopener noreferrer"
-                className="inline-flex items-center justify-center gap-2 rounded-xl bg-forest-700 hover:bg-forest-800 px-5 py-2.5 text-[14px] font-semibold text-white shadow-sm transition-all active:scale-[0.98]"
+                className="inline-flex items-center justify-center gap-2 rounded-xl bg-forest-700 hover:bg-forest-800 px-5 py-2.5 text-[13.5px] font-semibold text-white shadow-sm transition-all active:scale-[0.98]"
               >
-                <span>Chat with agent</span>
+                <span>
+                  {p.owner.capacity?.toLowerCase().includes('agent')
+                    ? 'Chat with Agent'
+                    : 'Chat with Owner'}
+                </span>
               </a>
             ) : (
               <button
                 type="button"
                 onClick={() => setShowRegisterModal(true)}
-                className="inline-flex items-center justify-center gap-2 rounded-xl bg-ink hover:bg-ink-800 px-5 py-2.5 text-[14px] font-semibold text-white shadow-sm transition-all active:scale-[0.98]"
+                className="inline-flex items-center justify-center gap-2 rounded-xl bg-ink hover:bg-ink-800 px-5 py-2.5 text-[13.5px] font-semibold text-white shadow-sm transition-all active:scale-[0.98] cursor-pointer"
               >
                 <span>Register to contact</span>
               </button>
@@ -759,6 +776,12 @@ export default function PropertyDetailPage({
                 This listing was submitted directly with verified ownership papers and a signed landlord rate agreement. The price you see is the real rate authorized by the property owner. You will never be asked for viewing fees or unrecorded payments.
               </p>
             </div>
+
+            {/* Verified Seeker Reviews */}
+            <PropertyReviewsSection
+              propertySlug={p.slug}
+              propertyTitle={p.title}
+            />
           </div>
 
           {/* Right Column: Fee Breakdown & Direct Contact Card */}
@@ -821,7 +844,7 @@ export default function PropertyDetailPage({
                     <span>Contact Details Locked</span>
                   </div>
                   <p className="text-[12px] text-ink-700 leading-relaxed">
-                    Direct agent WhatsApp and viewing schedules are accessible to registered seekers (BR-011) to eliminate broker poaching and ensure genuine inquiries.
+                    Create a free account to unlock the owner’s direct WhatsApp and book ₦0 inspections with transparent pricing.
                   </p>
                   <div className="space-y-2 pt-1">
                     <button

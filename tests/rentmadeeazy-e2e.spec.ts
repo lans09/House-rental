@@ -19,7 +19,7 @@ test.describe('MyRentNest AI & Multi-Persona E2E Verification Suite', () => {
     await expect(landmarkInput).not.toHaveAttribute('required');
 
     // Verify Power / Electricity defaults to Not specified (empty string)
-    await expect(page.getByText('Optional · Can be verified on site')).toBeVisible();
+    await expect(page.getByText(/Optional \(can be confirmed during viewing\)/i)).toBeVisible();
     const discoSelect = page.locator('select').filter({ hasText: 'Band A (20+ Hours Daily Supply)' }).first();
     await expect(discoSelect).toHaveValue('');
     await expect(page.locator('aside').getByText('Not specified').first()).toBeVisible();
@@ -58,17 +58,37 @@ test.describe('MyRentNest AI & Multi-Persona E2E Verification Suite', () => {
     await page.getByPlaceholder('e.g. 350,000 (0 if none)').fill('350000');
     await page.getByPlaceholder('e.g. 10').fill('10');
 
-    // Fill required Lister details including email and mandate pledge
+    // Upload 3 required property photos (multi-select at once)
+    const photoInput = page.locator('input[type="file"][accept="image/*"]').first();
+    const tinyJpg = Buffer.from([0xff, 0xd8, 0xff, 0xe0, 0x00, 0x10, 0x4a, 0x46, 0x49, 0x46]);
+    await photoInput.setInputFiles([
+      { name: 'exterior.jpg', mimeType: 'image/jpeg', buffer: tinyJpg },
+      { name: 'living-room.jpg', mimeType: 'image/jpeg', buffer: tinyJpg },
+      { name: 'kitchen.jpg', mimeType: 'image/jpeg', buffer: tinyJpg },
+    ]);
+    await expect(page.getByText('3 / 10 uploaded')).toBeVisible();
+
+    // Fill required Lister details including email, 11-digit NIN, mandate document, and pledge
     await page.getByPlaceholder('e.g. Chief Emeka Eze').fill('Chief Obinna Nwosu');
     await page.getByPlaceholder('+234 803 000 0000').fill('+234 803 555 0199');
     await page.getByPlaceholder('owner@domain.ng').fill('obinna@nwosu.ng');
+    await page.getByPlaceholder('Enter 11-digit NIN (e.g. 12345678901)').fill('12345678901');
+
+    const docInput = page.locator('input[type="file"][accept*=".pdf"]').first();
+    await docInput.setInputFiles({
+      name: 'Landlord_Mandate.pdf',
+      mimeType: 'application/pdf',
+      buffer: Buffer.from('%PDF-1.4\n%Mock Mandate Document\n'),
+    });
+    await expect(page.getByText('1 document attached')).toBeVisible();
+
     await page.getByRole('checkbox').check();
 
-    // Submit the mandate
-    await page.getByRole('button', { name: /Submit Rental Dossier to Compliance Desk/i }).click();
+    // Submit the property
+    await page.getByRole('button', { name: /Submit Property for Review/i }).click();
 
     // Verify confirmation banner has NO link to /admin and Portfolio Ledger entry shows SC & Legal
-    await expect(page.getByText('Mandate Lodged with Compliance Desk')).toBeVisible();
+    await expect(page.getByText('Property Submitted for Review')).toBeVisible();
     await expect(page.getByRole('link', { name: /Admin/i })).toHaveCount(0);
     await expect(page.getByRole('cell', { name: new RegExp(uniqueHeadline) })).toBeVisible();
     await expect(page.getByRole('cell', { name: new RegExp(testLga) })).toBeVisible();
@@ -78,9 +98,9 @@ test.describe('MyRentNest AI & Multi-Persona E2E Verification Suite', () => {
     await page.goto('/admin');
 
     // Verify Admin Gate blocks direct access until officer authenticates
-    await expect(page.getByText('Admin verification required')).toBeVisible();
+    await expect(page.getByText('Admin Sign In.')).toBeVisible();
     await page.getByPlaceholder('Enter admin password').fill('MyRentNest@2026');
-    await page.getByRole('button', { name: /Unlock Compliance Desk/i }).click();
+    await page.getByRole('button', { name: /Sign in to Admin Desk/i }).click();
 
     // Verify Admin Desk loads after authentication
     await expect(page.getByText('MyRentNest').first()).toBeVisible();
@@ -143,6 +163,13 @@ test.describe('MyRentNest AI & Multi-Persona E2E Verification Suite', () => {
     await expect(page.locator('#mobile-menu').getByRole('link', { name: /Sign in/i })).toBeVisible();
     const menuBox = await page.locator('#mobile-menu').boundingBox();
     expect(menuBox?.height).toBeGreaterThan(700);
+
+    // 4. Mobile /login puts Sign In form immediately above the fold (y + height <= 844)
+    await page.goto('/login');
+    const signInBtn = page.getByRole('button', { name: /^Sign in →$/i });
+    await expect(signInBtn).toBeVisible();
+    const btnBox = await signInBtn.boundingBox();
+    expect((btnBox?.y || 0) + (btnBox?.height || 0)).toBeLessThanOrEqual(844);
   });
 
   test('4. Indicative Multi-Photo Slider: Top Segmented Indicator Bar, Chevrons, and Photo Badges', async ({ page }) => {
@@ -222,7 +249,18 @@ test.describe('MyRentNest AI & Multi-Persona E2E Verification Suite', () => {
       page.getByText(/If an account matches this email, password reset instructions have been sent\./i)
     ).toBeVisible();
 
-    // 3. Viewing status notification endpoint validates input and dispatches viewing_status_update
+    // 3. Viewing status notification endpoint requires auth, validates input, and dispatches viewing_status_update
+    const authForViewing = await request.post('/api/auth', {
+      data: {
+        action: 'quick-register',
+        firstName: 'Landlord',
+        lastName: 'Tester',
+        email: 'landlord.viewing@example.ng',
+        phone: '+2348035550099',
+      },
+    });
+    expect(authForViewing.status()).toBe(200);
+
     const viewingRes = await request.post('/api/viewings/status', {
       data: {
         propertyTitle: 'Palm Grove <script>alert(1)</script> Residence',
@@ -265,7 +303,7 @@ test.describe('MyRentNest AI & Multi-Persona E2E Verification Suite', () => {
     // 3. Authenticate Admin Desk to verify NotificationBell + Mark All Read + Editorial Email HTML
     await page.goto('/admin');
     await page.getByPlaceholder('Enter admin password').fill('MyRentNest@2026');
-    await page.getByRole('button', { name: /Unlock Compliance Desk/i }).click();
+    await page.getByRole('button', { name: /Sign in to Admin Desk/i }).click();
     await expect(page.getByText('Admin Desk.')).toBeVisible();
 
     const unreadBadge = page.getByTestId('notification-unread-badge').first();

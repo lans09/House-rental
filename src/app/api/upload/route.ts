@@ -1,5 +1,13 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { createAdminClient } from '@/lib/supabase/admin';
+import {
+  getAuthenticatedUserSession,
+  isAdminRequestAuthenticated,
+} from '@/lib/auth/tokens';
+import {
+  checkRateLimit,
+  rateLimitExceededResponse,
+} from '@/lib/security/rate-limit';
 
 export const dynamic = 'force-dynamic';
 
@@ -16,8 +24,56 @@ const ALLOWED_MIME_TYPES = new Set([
 ]);
 const DISALLOWED_EXTENSIONS = /\.(exe|sh|bat|cmd|js|mjs|html|htm|svg|php|py)$/i;
 
+function hasValidMagicBytes(buffer: Buffer): boolean {
+  if (buffer.length < 3) return false;
+  // JPEG: FF D8 FF
+  if (buffer[0] === 0xff && buffer[1] === 0xd8 && buffer[2] === 0xff) return true;
+  // PNG: 89 50 4E 47
+  if (
+    buffer.length >= 4 &&
+    buffer[0] === 0x89 &&
+    buffer[1] === 0x50 &&
+    buffer[2] === 0x4e &&
+    buffer[3] === 0x47
+  ) {
+    return true;
+  }
+  // PDF: %PDF-
+  if (buffer.length >= 5 && buffer.subarray(0, 5).toString('ascii') === '%PDF-') {
+    return true;
+  }
+  // WebP: RIFF....WEBP
+  if (
+    buffer.length >= 12 &&
+    buffer.subarray(0, 4).toString('ascii') === 'RIFF' &&
+    buffer.subarray(8, 12).toString('ascii') === 'WEBP'
+  ) {
+    return true;
+  }
+  // ISO BMFF (HEIC / HEIF / AVIF): ....ftyp
+  if (buffer.length >= 12 && buffer.subarray(4, 8).toString('ascii') === 'ftyp') {
+    return true;
+  }
+  return false;
+}
+
 export async function POST(request: NextRequest) {
   try {
+    if (!isAdminRequestAuthenticated(request) && !getAuthenticatedUserSession(request)) {
+      return NextResponse.json(
+        { success: false, error: 'Unauthorized: please sign in to upload files.' },
+        { status: 401 }
+      );
+    }
+
+    const rl = checkRateLimit(request, {
+      bucket: 'upload',
+      limit: 40,
+      windowMs: 10 * 60 * 1000,
+    });
+    if (!rl.allowed) {
+      return rateLimitExceededResponse(rl.retryAfterSec);
+    }
     const formData = await request.formData();
     const file = formData.get('file') as File | null;
     const bucket = (formData.get('bucket') as string) || 'property-images';
@@ -60,6 +116,16 @@ export async function POST(request: NextRequest) {
     const arrayBuffer = await file.arrayBuffer();
     const buffer = Buffer.from(arrayBuffer);
 
+    if (!hasValidMagicBytes(buffer)) {
+      return NextResponse.json(
+        {
+          success: false,
+          error: 'File content does not match an allowed image or PDF format.',
+        },
+        { status: 400 }
+      );
+    }
+
     const { data: uploadData, error: uploadError } = await supabase.storage
       .from(bucket)
       .upload(storagePath, buffer, {
@@ -82,10 +148,10 @@ export async function POST(request: NextRequest) {
         .getPublicUrl(storagePath);
       publicUrl = pubData.publicUrl;
     } else {
-      // For private verification documents, generate a signed URL (valid 1 year) or fallback path
+      // For private verification documents, generate a short-lived signed URL (1 hour)
       const { data: signedData } = await supabase.storage
         .from(bucket)
-        .createSignedUrl(storagePath, 60 * 60 * 24 * 365);
+        .createSignedUrl(storagePath, 60 * 60);
       publicUrl = signedData?.signedUrl || storagePath;
     }
 
@@ -101,7 +167,7 @@ export async function POST(request: NextRequest) {
   } catch (err: unknown) {
     console.error('[API /upload] Server error:', err);
     return NextResponse.json(
-      { success: false, error: String(err) },
+      { success: false, error: 'Upload failed. Please try again.' },
       { status: 500 }
     );
   }

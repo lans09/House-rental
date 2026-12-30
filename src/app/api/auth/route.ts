@@ -2,13 +2,56 @@ import { NextRequest, NextResponse } from 'next/server';
 import { createClient } from '@supabase/supabase-js';
 import { createAdminClient } from '@/lib/supabase/admin';
 import { getAppBaseUrl, isDeliverableEmailAddress, isValidEmailAddress, sendPlatformEmail } from '@/lib/email';
+import {
+  ADMIN_SESSION_COOKIE,
+  USER_SESSION_COOKIE,
+  createAdminSessionToken,
+  createAuthToken,
+  createUserSessionToken,
+  getAuthenticatedUserSession,
+  isAdminRequestAuthenticated,
+  isRequestFromHttps,
+  safeCompareSecret,
+  verifyAuthToken,
+} from '@/lib/auth/tokens';
+import {
+  checkRateLimit,
+  rateLimitExceededResponse,
+} from '@/lib/security/rate-limit';
+import {
+  clearFailedLogins,
+  getLoginLockoutStatus,
+  recordFailedLogin,
+} from '@/lib/security/login-lockout';
 
 const ADMIN_EMAIL = (process.env.ADMIN_EMAIL || 'admin@myrentnest.com').toLowerCase();
-const ADMIN_PASSCODE = process.env.ADMIN_PASSCODE || 'MyRentNest@2026';
+const ADMIN_PASSCODE =
+  process.env.ADMIN_PASSCODE ||
+  (process.env.NODE_ENV === 'production' ? '' : 'MyRentNest@2026');
+
+function attachUserSessionCookie(
+  response: NextResponse,
+  request: NextRequest,
+  user: { email: string; userId?: string; role: 'seeker' | 'owner' | 'admin' }
+) {
+  response.cookies.set(USER_SESSION_COOKIE, createUserSessionToken(user), {
+    httpOnly: true,
+    sameSite: 'lax',
+    secure: isRequestFromHttps(request),
+    path: '/',
+    maxAge: 60 * 60 * 24 * 7,
+  });
+}
 
 export async function GET(request: NextRequest) {
-  const authenticatedAdmin = request.cookies.get('rme_admin_verified')?.value === '1';
-  return NextResponse.json({ authenticatedAdmin });
+  const authenticatedAdmin = isAdminRequestAuthenticated(request);
+  const userSession = getAuthenticatedUserSession(request);
+  return NextResponse.json({
+    authenticatedAdmin,
+    authenticatedUser: Boolean(userSession),
+    sessionEmail: userSession?.email || null,
+    sessionRole: userSession?.role || null,
+  });
 }
 
 export async function POST(request: NextRequest) {
@@ -20,8 +63,145 @@ export async function POST(request: NextRequest) {
 
     if (action === 'logout') {
       const response = NextResponse.json({ success: true });
-      response.cookies.delete('rme_admin_verified');
+      response.cookies.delete(ADMIN_SESSION_COOKIE);
+      response.cookies.delete(USER_SESSION_COOKIE);
       return response;
+    }
+
+    // Rate-limit sensitive auth endpoints per client IP
+    if (
+      action === 'login' ||
+      action === 'admin-login' ||
+      action === 'forgot-password' ||
+      action === 'resend-verification' ||
+      action === 'register'
+    ) {
+      const rl = checkRateLimit(request, {
+        bucket: `auth:${action}`,
+        limit: 30,
+        windowMs: 15 * 60 * 1000,
+      });
+      if (!rl.allowed) {
+        return rateLimitExceededResponse(rl.retryAfterSec);
+      }
+    }
+
+    const supabaseAdmin = createAdminClient();
+    const supabaseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL || '';
+    const supabaseAnonKey = process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY || '';
+
+    if (action === 'verify-email') {
+      const token = String(body.token || '').trim();
+      const verified = verifyAuthToken(token, 'verify_email');
+      if (!verified.valid) {
+        return NextResponse.json(
+          { success: false, error: verified.reason },
+          { status: 400 }
+        );
+      }
+
+      const verifiedEmail = verified.payload.email;
+      try {
+        let targetUserId = verified.payload.userId;
+        let existingMeta: Record<string, unknown> = {};
+        if (!targetUserId || targetUserId.startsWith('mem-')) {
+          const { data: listData } = await supabaseAdmin.auth.admin.listUsers({
+            page: 1,
+            perPage: 1000,
+          });
+          const found = listData?.users?.find(
+            (u) => u.email?.toLowerCase() === verifiedEmail
+          );
+          if (found) {
+            targetUserId = found.id;
+            existingMeta = (found.user_metadata || {}) as Record<string, unknown>;
+          }
+        }
+        if (targetUserId && !targetUserId.startsWith('mem-')) {
+          await supabaseAdmin.auth.admin.updateUserById(targetUserId, {
+            email_confirm: true,
+            user_metadata: {
+              ...existingMeta,
+              emailVerified: true,
+              emailVerifiedAt: new Date().toISOString(),
+            },
+          });
+        }
+      } catch (err) {
+        console.warn('[API /auth verify-email] Supabase sync fallback:', err);
+      }
+
+      return NextResponse.json({
+        success: true,
+        email: verifiedEmail,
+        emailVerified: true,
+        message: 'Your email address has been confirmed.',
+      });
+    }
+
+    if (action === 'reset-password') {
+      const token = String(body.token || '').trim();
+      const newPassword = String(body.newPassword || body.password || '');
+
+      if (newPassword.length < 6) {
+        return NextResponse.json(
+          { success: false, error: 'New password must be at least 6 characters.' },
+          { status: 400 }
+        );
+      }
+
+      const verified = verifyAuthToken(token, 'password_reset');
+      if (!verified.valid) {
+        return NextResponse.json(
+          { success: false, error: verified.reason },
+          { status: 400 }
+        );
+      }
+
+      const targetEmail = verified.payload.email;
+      if (targetEmail === ADMIN_EMAIL) {
+        return NextResponse.json(
+          { success: false, error: 'Admin passcodes cannot be reset via public links.' },
+          { status: 403 }
+        );
+      }
+
+      let updatedName = 'Member';
+      try {
+        const { data: listData } = await supabaseAdmin.auth.admin.listUsers({
+          page: 1,
+          perPage: 1000,
+        });
+        const found = listData?.users?.find(
+          (u) => u.email?.toLowerCase() === targetEmail
+        );
+        if (found) {
+          const meta = (found.user_metadata || {}) as Record<string, unknown>;
+          updatedName = String(meta.firstName || 'Member');
+          await supabaseAdmin.auth.admin.updateUserById(found.id, {
+            password: newPassword,
+          });
+        }
+      } catch (err) {
+        console.warn('[API /auth reset-password] Supabase password update fallback:', err);
+      }
+
+      if (isDeliverableEmailAddress(targetEmail)) {
+        await sendPlatformEmail({
+          to: targetEmail,
+          type: 'security_alert',
+          data: {
+            name: updatedName,
+            summary: 'Your MyRentNest password was successfully reset.',
+          },
+        });
+      }
+
+      return NextResponse.json({
+        success: true,
+        email: targetEmail,
+        message: 'Your password has been updated. You can now sign in with your new password.',
+      });
     }
 
     if (!isValidEmailAddress(email)) {
@@ -31,27 +211,33 @@ export async function POST(request: NextRequest) {
       );
     }
 
-    const supabaseAdmin = createAdminClient();
-    const supabaseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL || '';
-    const supabaseAnonKey = process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY || '';
+    if (action === 'resend-verification') {
+      const name = String(body.name || '').trim();
+      if (isDeliverableEmailAddress(email) && email !== ADMIN_EMAIL) {
+        const token = createAuthToken({
+          email,
+          purpose: 'verify_email',
+        });
+        const verifyUrl = `${getAppBaseUrl()}/verify-email?token=${encodeURIComponent(token)}`;
+        await sendPlatformEmail({
+          to: email,
+          type: 'verify_email',
+          data: { name, verifyUrl },
+        });
+      }
+      return NextResponse.json({
+        success: true,
+        message: 'Verification link sent. Please check your inbox.',
+      });
+    }
 
     if (action === 'forgot-password') {
       if (isDeliverableEmailAddress(email) && email !== ADMIN_EMAIL) {
-        let resetUrl = `${getAppBaseUrl()}/login`;
-        try {
-          const { data: linkData } = await supabaseAdmin.auth.admin.generateLink({
-            type: 'recovery',
-            email,
-            options: {
-              redirectTo: `${getAppBaseUrl()}/login`,
-            },
-          });
-          if (linkData?.properties?.action_link) {
-            resetUrl = linkData.properties.action_link;
-          }
-        } catch (err) {
-          console.warn('[API /auth forgot-password] Supabase link fallback:', err);
-        }
+        const token = createAuthToken({
+          email,
+          purpose: 'password_reset',
+        });
+        const resetUrl = `${getAppBaseUrl()}/reset-password?token=${encodeURIComponent(token)}`;
 
         await sendPlatformEmail({
           to: email,
@@ -67,6 +253,15 @@ export async function POST(request: NextRequest) {
     }
 
     if (action === 'update-preferences') {
+      const isAdmin = isAdminRequestAuthenticated(request);
+      const userSession = getAuthenticatedUserSession(request);
+      if (!isAdmin && (!userSession || userSession.email !== email)) {
+        return NextResponse.json(
+          { success: false, error: 'Unauthorized: please sign in to update notification preferences.' },
+          { status: 401 }
+        );
+      }
+
       const notificationEmail = Boolean(body.notificationEmail ?? true);
       const notificationWhatsapp = Boolean(body.notificationWhatsapp ?? true);
       const notificationViewings = Boolean(body.notificationViewings ?? true);
@@ -126,7 +321,7 @@ export async function POST(request: NextRequest) {
           email,
           password: tempPassword,
           email_confirm: true,
-          user_metadata: { firstName, lastName, phone, role: 'seeker', city },
+          user_metadata: { firstName, lastName, phone, role: 'seeker', city, emailVerified: false },
         });
         if (createdUser?.user?.id) {
           userId = createdUser.user.id;
@@ -144,13 +339,20 @@ export async function POST(request: NextRequest) {
         // Fallback cleanly if user exists or Supabase is offline
       }
 
+      const verifyToken = createAuthToken({
+        email,
+        purpose: 'verify_email',
+        userId,
+      });
+      const verifyUrl = `${getAppBaseUrl()}/verify-email?token=${encodeURIComponent(verifyToken)}`;
+
       const emailResult = await sendPlatformEmail({
         to: email,
         type: 'welcome',
-        data: { name: `${firstName} ${lastName}`.trim(), role: 'seeker' },
+        data: { name: `${firstName} ${lastName}`.trim(), role: 'seeker', verifyUrl },
       });
 
-      return NextResponse.json({
+      const response = NextResponse.json({
         success: true,
         emailNotification: emailResult,
         member: {
@@ -163,10 +365,13 @@ export async function POST(request: NextRequest) {
           city,
           status: 'active',
           joinedAt: new Date().toISOString().slice(0, 10),
+          emailVerified: false,
           notificationEmail: true,
           notificationWhatsapp: true,
         },
       });
+      attachUserSessionCookie(response, request, { email, userId, role: 'seeker' });
+      return response;
     }
 
     if (!password || password.length < 6) {
@@ -222,6 +427,7 @@ export async function POST(request: NextRequest) {
               listerType,
               businessName,
               city,
+              emailVerified: false,
             },
           });
 
@@ -249,13 +455,20 @@ export async function POST(request: NextRequest) {
         console.warn('[API /auth register] Supabase persistence fallback:', err);
       }
 
+      const verifyToken = createAuthToken({
+        email,
+        purpose: 'verify_email',
+        userId,
+      });
+      const verifyUrl = `${getAppBaseUrl()}/verify-email?token=${encodeURIComponent(verifyToken)}`;
+
       const emailResult = await sendPlatformEmail({
         to: email,
         type: 'welcome',
-        data: { name: `${firstName} ${lastName}`.trim(), role: appRole },
+        data: { name: `${firstName} ${lastName}`.trim(), role: appRole, verifyUrl },
       });
 
-      return NextResponse.json({
+      const response = NextResponse.json({
         success: true,
         emailNotification: emailResult,
         member: {
@@ -270,15 +483,38 @@ export async function POST(request: NextRequest) {
           city,
           status: 'active',
           joinedAt: new Date().toISOString().slice(0, 10),
+          emailVerified: false,
           phoneVerified: false,
           inspectionFeePledgeSigned: appRole === 'owner',
         },
       });
+      attachUserSessionCookie(response, request, { email, userId, role: appRole });
+      return response;
     }
 
     if (action === 'admin-login' || (action === 'login' && email === ADMIN_EMAIL)) {
+      const lockState = getLoginLockoutStatus(email);
+      if (lockState.locked) {
+        const waitMins = Math.max(1, Math.ceil(lockState.retryAfterSec / 60));
+        return NextResponse.json(
+          {
+            success: false,
+            locked: true,
+            retryAfterSec: lockState.retryAfterSec,
+            error: `Account temporarily locked after 5 failed sign-in attempts. Please try again in ${waitMins} minute${waitMins === 1 ? '' : 's'}.`,
+          },
+          { status: 423, headers: { 'Retry-After': String(lockState.retryAfterSec) } }
+        );
+      }
+
+      if (!ADMIN_PASSCODE && process.env.NODE_ENV === 'production') {
+        console.error(
+          '[API /auth admin-login] ADMIN_PASSCODE environment variable is not configured in production.'
+        );
+      }
+
       let adminAuthed = false;
-      if (password === ADMIN_PASSCODE) {
+      if (ADMIN_PASSCODE && safeCompareSecret(password, ADMIN_PASSCODE)) {
         adminAuthed = true;
       } else if (supabaseUrl && supabaseAnonKey) {
         const client = createClient(supabaseUrl, supabaseAnonKey);
@@ -299,11 +535,29 @@ export async function POST(request: NextRequest) {
       }
 
       if (!adminAuthed) {
+        const failResult = recordFailedLogin(email);
+        if (failResult.locked) {
+          return NextResponse.json(
+            {
+              success: false,
+              locked: true,
+              retryAfterSec: failResult.retryAfterSec,
+              error: 'Account locked after 5 consecutive failed sign-in attempts. Please try again in 15 minutes.',
+            },
+            { status: 423, headers: { 'Retry-After': String(failResult.retryAfterSec) } }
+          );
+        }
         return NextResponse.json(
-          { success: false, error: 'Invalid admin email or compliance passcode.' },
+          {
+            success: false,
+            remainingAttempts: failResult.remainingAttempts,
+            error: 'Invalid admin email or compliance passcode.',
+          },
           { status: 401 }
         );
       }
+
+      clearFailedLogins(email);
 
       const response = NextResponse.json({
         success: true,
@@ -320,16 +574,37 @@ export async function POST(request: NextRequest) {
           joinedAt: '2026-09-01',
         },
       });
-      response.cookies.set('rme_admin_verified', '1', {
+      const isHttps = isRequestFromHttps(request);
+      response.cookies.set(ADMIN_SESSION_COOKIE, createAdminSessionToken(ADMIN_EMAIL), {
         httpOnly: true,
         sameSite: 'lax',
+        secure: isHttps,
         path: '/',
         maxAge: 60 * 60 * 12,
+      });
+      attachUserSessionCookie(response, request, {
+        email: ADMIN_EMAIL,
+        userId: 'mem-1',
+        role: 'admin',
       });
       return response;
     }
 
     if (action === 'login') {
+      const lockState = getLoginLockoutStatus(email);
+      if (lockState.locked) {
+        const waitMins = Math.max(1, Math.ceil(lockState.retryAfterSec / 60));
+        return NextResponse.json(
+          {
+            success: false,
+            locked: true,
+            retryAfterSec: lockState.retryAfterSec,
+            error: `Account temporarily locked after 5 failed sign-in attempts. Please try again in ${waitMins} minute${waitMins === 1 ? '' : 's'} or reset your password.`,
+          },
+          { status: 423, headers: { 'Retry-After': String(lockState.retryAfterSec) } }
+        );
+      }
+
       if (supabaseUrl && supabaseAnonKey) {
         const client = createClient(supabaseUrl, supabaseAnonKey);
         const { data: signInData, error: signInErr } = await client.auth.signInWithPassword({
@@ -338,6 +613,7 @@ export async function POST(request: NextRequest) {
         });
 
         if (!signInErr && signInData?.user) {
+          clearFailedLogins(email);
           const meta = signInData.user.user_metadata || {};
           const { data: profile } = await supabaseAdmin
             .from('profiles')
@@ -354,7 +630,7 @@ export async function POST(request: NextRequest) {
                 ? 'owner'
                 : 'seeker';
 
-          return NextResponse.json({
+          const response = NextResponse.json({
             success: true,
             source: 'supabase',
             member: {
@@ -369,16 +645,49 @@ export async function POST(request: NextRequest) {
               city: meta.city || profile?.state || 'Enugu',
               status: profile?.account_status === 'suspended' ? 'suspended' : 'active',
               joinedAt: signInData.user.created_at?.slice(0, 10) || new Date().toISOString().slice(0, 10),
+              emailVerified: meta.emailVerified !== false,
             },
           });
+          attachUserSessionCookie(response, request, {
+            email,
+            userId: signInData.user.id,
+            role: resolvedRole,
+          });
+          return response;
         }
+      }
+
+      const failResult = recordFailedLogin(email);
+      if (failResult.justLocked && isDeliverableEmailAddress(email)) {
+        await sendPlatformEmail({
+          to: email,
+          type: 'security_alert',
+          data: {
+            summary:
+              'Your MyRentNest account was temporarily locked for 15 minutes after 5 consecutive failed sign-in attempts.',
+          },
+        }).catch(() => {});
+      }
+
+      if (failResult.locked) {
+        return NextResponse.json(
+          {
+            success: false,
+            locked: true,
+            retryAfterSec: failResult.retryAfterSec,
+            error:
+              'Account locked for 15 minutes after 5 consecutive failed sign-in attempts. Please wait or reset your password.',
+          },
+          { status: 423, headers: { 'Retry-After': String(failResult.retryAfterSec) } }
+        );
       }
 
       return NextResponse.json(
         {
           success: false,
           source: 'supabase',
-          error: 'No matching account found or incorrect password.',
+          remainingAttempts: failResult.remainingAttempts,
+          error: `Incorrect email or password. ${failResult.remainingAttempts} attempt${failResult.remainingAttempts === 1 ? '' : 's'} remaining before temporary lockout.`,
         },
         { status: 401 }
       );
@@ -386,15 +695,34 @@ export async function POST(request: NextRequest) {
 
     if (action === 'logout') {
       const response = NextResponse.json({ success: true });
-      response.cookies.delete('rme_admin_verified');
+      response.cookies.delete(ADMIN_SESSION_COOKIE);
+      response.cookies.delete(USER_SESSION_COOKIE);
       return response;
+    }
+
+    // Rate-limit sensitive auth endpoints per client IP
+    if (
+      action === 'login' ||
+      action === 'admin-login' ||
+      action === 'forgot-password' ||
+      action === 'resend-verification' ||
+      action === 'register'
+    ) {
+      const rl = checkRateLimit(request, {
+        bucket: `auth:${action}`,
+        limit: 30,
+        windowMs: 15 * 60 * 1000,
+      });
+      if (!rl.allowed) {
+        return rateLimitExceededResponse(rl.retryAfterSec);
+      }
     }
 
     return NextResponse.json({ success: false, error: 'Invalid auth action.' }, { status: 400 });
   } catch (err: unknown) {
     console.error('[API /auth] Error:', err);
     return NextResponse.json(
-      { success: false, error: String(err) },
+      { success: false, error: 'Authentication service error. Please try again.' },
       { status: 500 }
     );
   }

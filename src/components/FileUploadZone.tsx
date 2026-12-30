@@ -18,64 +18,89 @@ interface PhotoUploaderProps {
   photos: string[];
   onChange: (photos: string[]) => void;
   maxPhotos?: number;
+  minPhotos?: number;
 }
 
-export function PhotoUploader({ photos, onChange, maxPhotos = 8 }: PhotoUploaderProps) {
+export function PhotoUploader({
+  photos,
+  onChange,
+  maxPhotos = 8,
+  minPhotos = 0,
+}: PhotoUploaderProps) {
   const [isDragging, setIsDragging] = useState(false);
   const [uploadingCount, setUploadingCount] = useState(0);
   const fileInputRef = useRef<HTMLInputElement>(null);
+  const photosRef = useRef<string[]>(photos);
+  photosRef.current = photos;
 
   const handleFiles = async (files: FileList | null) => {
     if (!files || files.length === 0) return;
 
-    const remainingSlots = maxPhotos - photos.length;
+    const remainingSlots = maxPhotos - photosRef.current.length;
     if (remainingSlots <= 0) return;
 
-    const selectedFiles = Array.from(files).slice(0, remainingSlots);
+    const selectedFiles = Array.from(files)
+      .filter((file) => file.type.startsWith('image/'))
+      .slice(0, remainingSlots);
 
-    for (const file of selectedFiles) {
-      if (!file.type.startsWith('image/')) continue;
+    if (selectedFiles.length === 0) return;
 
-      // 1. Instant local preview (optimistic UI)
-      const previewUrl = await new Promise<string>((resolve) => {
-        const reader = new FileReader();
-        reader.onload = (e) => resolve((e.target?.result as string) || '');
-        reader.readAsDataURL(file);
-      });
+    // 1. Read all local previews first so every selected photo appears immediately
+    const entries = (
+      await Promise.all(
+        selectedFiles.map(async (file) => {
+          const previewUrl = await new Promise<string>((resolve) => {
+            const reader = new FileReader();
+            reader.onload = (e) => resolve((e.target?.result as string) || '');
+            reader.onerror = () => resolve('');
+            reader.readAsDataURL(file);
+          });
+          return previewUrl ? { file, previewUrl } : null;
+        })
+      )
+    ).filter((entry): entry is { file: File; previewUrl: string } => Boolean(entry));
 
-      if (!previewUrl) continue;
+    if (entries.length === 0) return;
 
-      // Append optimistic preview
-      let currentPhotos = [...photos, previewUrl];
-      onChange(currentPhotos);
+    const nextPhotos = [
+      ...photosRef.current,
+      ...entries.map((entry) => entry.previewUrl),
+    ].slice(0, maxPhotos);
+    photosRef.current = nextPhotos;
+    onChange(nextPhotos);
 
-      // 2. Upload to Supabase Storage in background
-      setUploadingCount((c) => c + 1);
-      try {
-        const formData = new FormData();
-        formData.append('file', file);
-        formData.append('bucket', 'property-images');
-        formData.append('folder', 'photos');
+    // 2. Upload each selected photo to storage in parallel and swap in permanent URLs
+    await Promise.all(
+      entries.map(async ({ file, previewUrl }) => {
+        setUploadingCount((c) => c + 1);
+        try {
+          const formData = new FormData();
+          formData.append('file', file);
+          formData.append('bucket', 'property-images');
+          formData.append('folder', 'photos');
 
-        const res = await fetch('/api/upload', {
-          method: 'POST',
-          body: formData,
-        });
+          const res = await fetch('/api/upload', {
+            method: 'POST',
+            body: formData,
+          });
 
-        if (res.ok) {
-          const data = await res.json();
-          if (data.success && data.url) {
-            // Replace local preview dataUrl with permanent Supabase public CDN URL
-            currentPhotos = currentPhotos.map((p) => (p === previewUrl ? data.url : p));
-            onChange(currentPhotos);
+          if (res.ok) {
+            const data = await res.json();
+            if (data.success && data.url) {
+              const updated = photosRef.current.map((p) =>
+                p === previewUrl ? data.url : p
+              );
+              photosRef.current = updated;
+              onChange(updated);
+            }
           }
+        } catch (err) {
+          console.warn('[Supabase Storage] Photo upload failed, using local preview:', err);
+        } finally {
+          setUploadingCount((c) => Math.max(0, c - 1));
         }
-      } catch (err) {
-        console.warn('[Supabase Storage] Photo upload failed, using local preview:', err);
-      } finally {
-        setUploadingCount((c) => Math.max(0, c - 1));
-      }
-    }
+      })
+    );
   };
 
   const removePhoto = (idx: number) => {
@@ -94,7 +119,12 @@ export function PhotoUploader({ photos, onChange, maxPhotos = 8 }: PhotoUploader
       <div className="flex items-center justify-between">
         <div>
           <label className="block text-sm font-semibold text-ink-800">
-            Property photographs
+            Property photographs{' '}
+            {minPhotos > 0 && (
+              <span className="text-forest-800 font-medium">
+                (min. {minPhotos} required)
+              </span>
+            )}
           </label>
           <p className="text-xs text-ink-600 mt-0.5">
             Upload clear exterior, interior, compound &amp; street photos. First image is the main catalogue cover.
@@ -107,8 +137,15 @@ export function PhotoUploader({ photos, onChange, maxPhotos = 8 }: PhotoUploader
               Uploading to Supabase...
             </span>
           )}
-          <span className="text-xs font-semibold px-2.5 py-0.5 rounded-full bg-paper-100 text-ink-800 border border-ink/10">
+          <span
+            className={`text-xs font-semibold px-2.5 py-0.5 rounded-full border ${
+              minPhotos > 0 && photos.length < minPhotos
+                ? 'bg-amber-50 text-amber-900 border-amber-300'
+                : 'bg-paper-100 text-ink-800 border-ink/10'
+            }`}
+          >
             {photos.length} / {maxPhotos} uploaded
+            {minPhotos > 0 && photos.length < minPhotos ? ` (min ${minPhotos})` : ''}
           </span>
         </div>
       </div>
@@ -138,7 +175,10 @@ export function PhotoUploader({ photos, onChange, maxPhotos = 8 }: PhotoUploader
           accept="image/*"
           multiple
           className="hidden"
-          onChange={(e) => handleFiles(e.target.files)}
+          onChange={(e) => {
+            handleFiles(e.target.files);
+            e.target.value = '';
+          }}
         />
         <div className="flex flex-col items-center justify-center gap-2">
           <div className="h-10 w-10 rounded-full bg-paper-100 border border-ink/15 flex items-center justify-center text-ink shadow-sm">
@@ -233,69 +273,90 @@ interface DocumentUploaderProps {
   files: UploadedFileRecord[];
   onChange: (files: UploadedFileRecord[]) => void;
   onPreviewFile?: (file: UploadedFileRecord) => void;
+  required?: boolean;
 }
 
-export function DocumentUploader({ files, onChange, onPreviewFile }: DocumentUploaderProps) {
+export function DocumentUploader({
+  files,
+  onChange,
+  onPreviewFile,
+  required = false,
+}: DocumentUploaderProps) {
   const [selectedCategory, setSelectedCategory] = useState<DocumentCategory>('deed_of_assignment');
   const [isDragging, setIsDragging] = useState(false);
   const [isUploadingDoc, setIsUploadingDoc] = useState(false);
   const fileInputRef = useRef<HTMLInputElement>(null);
+  const filesRef = useRef<UploadedFileRecord[]>(files);
+  filesRef.current = files;
 
   const handleFiles = async (fileList: FileList | null) => {
     if (!fileList || fileList.length === 0) return;
 
-    for (const file of Array.from(fileList)) {
-      const tempId = `doc-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
+    const selected = Array.from(fileList);
 
-      // 1. Instant local preview
-      const previewDataUrl = await new Promise<string>((resolve) => {
-        const reader = new FileReader();
-        reader.onload = (e) => resolve((e.target?.result as string) || '');
-        reader.readAsDataURL(file);
-      });
-
-      const newRecord: UploadedFileRecord = {
-        id: tempId,
-        name: file.name,
-        sizeBytes: file.size,
-        mimeType: file.type || 'application/pdf',
-        dataUrl: previewDataUrl,
-        uploadedAt: new Date().toISOString().slice(0, 10),
-        category: selectedCategory,
-        categoryLabel: CATEGORY_LABELS[selectedCategory],
-        verificationStatus: 'unverified',
-      };
-
-      let currentFiles = [...files, newRecord];
-      onChange(currentFiles);
-
-      // 2. Upload to Supabase Storage private verification bucket
-      setIsUploadingDoc(true);
-      try {
-        const formData = new FormData();
-        formData.append('file', file);
-        formData.append('bucket', 'verification-documents');
-        formData.append('folder', 'documents');
-
-        const res = await fetch('/api/upload', {
-          method: 'POST',
-          body: formData,
+    // 1. Read all selected documents first so every file appears immediately
+    const entries = await Promise.all(
+      selected.map(async (file) => {
+        const tempId = `doc-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
+        const previewDataUrl = await new Promise<string>((resolve) => {
+          const reader = new FileReader();
+          reader.onload = (e) => resolve((e.target?.result as string) || '');
+          reader.onerror = () => resolve('');
+          reader.readAsDataURL(file);
         });
 
-        if (res.ok) {
-          const data = await res.json();
-          if (data.success && data.url) {
-            currentFiles = currentFiles.map((f) =>
-              f.id === tempId ? { ...f, dataUrl: data.url } : f
-            );
-            onChange(currentFiles);
+        const newRecord: UploadedFileRecord = {
+          id: tempId,
+          name: file.name,
+          sizeBytes: file.size,
+          mimeType: file.type || 'application/pdf',
+          dataUrl: previewDataUrl,
+          uploadedAt: new Date().toISOString().slice(0, 10),
+          category: selectedCategory,
+          categoryLabel: CATEGORY_LABELS[selectedCategory],
+          verificationStatus: 'unverified',
+        };
+        return { file, newRecord };
+      })
+    );
+
+    const nextFiles = [...filesRef.current, ...entries.map((entry) => entry.newRecord)];
+    filesRef.current = nextFiles;
+    onChange(nextFiles);
+
+    // 2. Upload all selected documents in parallel
+    setIsUploadingDoc(true);
+    try {
+      await Promise.all(
+        entries.map(async ({ file, newRecord }) => {
+          try {
+            const formData = new FormData();
+            formData.append('file', file);
+            formData.append('bucket', 'verification-documents');
+            formData.append('folder', 'documents');
+
+            const res = await fetch('/api/upload', {
+              method: 'POST',
+              body: formData,
+            });
+
+            if (res.ok) {
+              const data = await res.json();
+              if (data.success && data.url) {
+                const updated = filesRef.current.map((f) =>
+                  f.id === newRecord.id ? { ...f, dataUrl: data.url } : f
+                );
+                filesRef.current = updated;
+                onChange(updated);
+              }
+            }
+          } catch (err) {
+            console.warn('[Supabase Storage] Document upload failed, using local record:', err);
           }
-        }
-      } catch (err) {
-        console.warn('[Supabase Storage] Document upload failed, using local record:', err);
-      } finally {
-        setIsUploadingDoc(false);
-      }
+        })
+      );
+    } finally {
+      setIsUploadingDoc(false);
     }
   };
 
@@ -314,10 +375,17 @@ export function DocumentUploader({ files, onChange, onPreviewFile }: DocumentUpl
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
         <div>
           <label className="block text-sm font-semibold text-ink-800">
-            Mandate &amp; Ownership Verification Papers <span className="text-ink-600 font-normal">(optional)</span>
+            Mandate &amp; Ownership Verification Papers{' '}
+            {required ? (
+              <span className="text-forest-800 font-medium">(required)</span>
+            ) : (
+              <span className="text-ink-600 font-normal">(optional)</span>
+            )}
           </label>
           <p className="text-xs text-ink-600 mt-0.5">
-            Attach proof of ownership or authorization now, or present during the physical compliance audit.
+            {required
+              ? 'Attach at least 1 ownership paper or signed landlord mandate letter before submitting.'
+              : 'Attach proof of ownership or authorization now, or present during the physical compliance audit.'}
           </p>
         </div>
         <div className="flex items-center gap-2">
@@ -376,7 +444,10 @@ export function DocumentUploader({ files, onChange, onPreviewFile }: DocumentUpl
             accept=".pdf,image/*,.doc,.docx"
             multiple
             className="hidden"
-            onChange={(e) => handleFiles(e.target.files)}
+            onChange={(e) => {
+              handleFiles(e.target.files);
+              e.target.value = '';
+            }}
           />
           <div className="flex items-center justify-center gap-3.5">
             <span className="w-10 h-10 rounded-xl bg-forest-50 border border-forest-200/60 flex items-center justify-center text-forest-800 shrink-0">

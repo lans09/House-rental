@@ -100,7 +100,24 @@ test.describe('KushoAI-Style Exhaustive API Edge-Case & Security Suite', () => {
     expect(placeholderJson.emailNotifications.length).toBe(1);
     expect(placeholderJson.emailNotifications[0].to).toBe('landlord.real@example.ng');
 
-    // 4. Invalid status enum on /api/viewings/status -> 400
+    // 4. Unauthenticated /api/viewings/status is blocked (401), then signed-in session validates enums
+    const unauthStatusRes = await request.post('/api/viewings/status', {
+      data: { status: 'confirmed', seekerEmail: 'ada@example.ng' },
+    });
+    expect(unauthStatusRes.status()).toBe(401);
+
+    const sessionRes = await request.post('/api/auth', {
+      data: {
+        action: 'quick-register',
+        firstName: 'Owner',
+        lastName: 'Tester',
+        email: 'owner.tester@example.ng',
+        phone: '+2348035550001',
+      },
+    });
+    expect(sessionRes.status()).toBe(200);
+
+    // Invalid status enum on /api/viewings/status -> 400
     const badStatusRes = await request.post('/api/viewings/status', {
       data: { status: 'approved_by_hacker', seekerEmail: 'ada@example.ng' },
     });
@@ -169,7 +186,8 @@ test.describe('KushoAI-Style Exhaustive API Edge-Case & Security Suite', () => {
     });
     expect(goodAdminRes.status()).toBe(200);
     const setCookieHeader = goodAdminRes.headers()['set-cookie'] || '';
-    expect(setCookieHeader).toContain('rme_admin_verified=1');
+    expect(setCookieHeader).toContain('rme_admin_verified=');
+    expect(setCookieHeader).not.toContain('rme_admin_verified=1;');
 
     // 7. Forgot-password anti-enumeration always 200 for valid emails
     const forgotRes = await request.post('/api/auth', {
@@ -200,9 +218,42 @@ test.describe('KushoAI-Style Exhaustive API Edge-Case & Security Suite', () => {
       data: { action: 'logout' },
     });
     expect(logoutRes.status()).toBe(200);
+
+    // 10. 5 consecutive failed logins trigger account lockout (423 Locked)
+    const lockEmail = `lockout.${Date.now()}@example.ng`;
+    for (let i = 0; i < 4; i++) {
+      const failRes = await request.post('/api/auth', {
+        data: { action: 'login', email: lockEmail, password: 'WrongPassword123' },
+      });
+      expect(failRes.status()).toBe(401);
+    }
+    const fifthFailRes = await request.post('/api/auth', {
+      data: { action: 'login', email: lockEmail, password: 'WrongPassword123' },
+    });
+    expect(fifthFailRes.status()).toBe(423);
+    const lockJson = await fifthFailRes.json();
+    expect(lockJson.locked).toBe(true);
   });
 
-  test('4. POST /api/upload: empty payload, disallowed bucket, and dangerous script/executable upload blocking', async ({ request }) => {
+  test('4. POST /api/upload: auth gate, empty payload, disallowed bucket, magic-byte sniffing, and dangerous script/executable upload blocking', async ({ request }) => {
+    // 0. Unauthenticated upload -> 401
+    const unauthUploadRes = await request.post('/api/upload', {
+      multipart: { bucket: 'property-images' },
+    });
+    expect(unauthUploadRes.status()).toBe(401);
+
+    // Sign in via quick-register to obtain signed user session cookie
+    const authRes = await request.post('/api/auth', {
+      data: {
+        action: 'quick-register',
+        firstName: 'Upload',
+        lastName: 'Tester',
+        email: 'upload.tester@example.ng',
+        phone: '+2348035550002',
+      },
+    });
+    expect(authRes.status()).toBe(200);
+
     // 1. Missing file -> 400
     const emptyRes = await request.post('/api/upload', {
       multipart: { bucket: 'property-images' },
@@ -246,6 +297,19 @@ test.describe('KushoAI-Style Exhaustive API Edge-Case & Security Suite', () => {
       },
     });
     expect(badExeRes.status()).toBe(400);
+
+    // 4. Spoofed .jpg containing script bytes (magic-byte sniffing) -> 400
+    const spoofedJpgRes = await request.post('/api/upload', {
+      multipart: {
+        bucket: 'property-images',
+        file: {
+          name: 'fake-photo.jpg',
+          mimeType: 'image/jpeg',
+          buffer: Buffer.from('<script>alert("xss")</script>'),
+        },
+      },
+    });
+    expect(spoofedJpgRes.status()).toBe(400);
   });
 
   test('5. /api/notifications, /api/notifications/email & /preview: auth guards, action allowlists, and all 20 editorial templates', async ({ request }) => {
@@ -354,11 +418,27 @@ test.describe('KushoAI-Style Exhaustive API Edge-Case & Security Suite', () => {
     expect(validReplyJson.success).toBe(true);
     expect(validReplyJson.emailNotification.to).toBe('chinedu@example.ng');
 
-    // Verify all 20 templates render cleanly via /api/notifications/email/preview with XSS escaping & MyRentNest styling
+    // Verify all 21 templates render cleanly via /api/notifications/email/preview with XSS escaping & MyRentNest styling
     const previewListRes = await request.get('/api/notifications/email/preview?format=json');
     expect(previewListRes.status()).toBe(200);
     const previewMeta = await previewListRes.json();
-    expect(previewMeta.availableTypes.length).toBe(20);
+    expect(previewMeta.availableTypes.length).toBe(21);
+
+    // Verify invalid tokens are rejected cleanly by verify-email and reset-password
+    const badVerifyRes = await request.post('/api/auth', {
+      data: { action: 'verify-email', token: 'invalid.token' },
+    });
+    expect(badVerifyRes.status()).toBe(400);
+
+    const badResetRes = await request.post('/api/auth', {
+      data: { action: 'reset-password', token: 'invalid.token', newPassword: 'NewPassword123' },
+    });
+    expect(badResetRes.status()).toBe(400);
+
+    const shortResetRes = await request.post('/api/auth', {
+      data: { action: 'reset-password', token: 'invalid.token', newPassword: '123' },
+    });
+    expect(shortResetRes.status()).toBe(400);
 
     for (const templateType of previewMeta.availableTypes as string[]) {
       const tplRes = await request.get(

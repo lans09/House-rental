@@ -6,6 +6,10 @@ import {
   isDeliverableEmailAddress,
   sendPlatformEmail,
 } from '@/lib/email';
+import {
+  checkRateLimit,
+  rateLimitExceededResponse,
+} from '@/lib/security/rate-limit';
 
 export const dynamic = 'force-dynamic';
 
@@ -89,6 +93,15 @@ export async function GET(request: NextRequest) {
 
 export async function POST(request: NextRequest) {
   try {
+    const rl = checkRateLimit(request, {
+      bucket: 'properties:post',
+      limit: 20,
+      windowMs: 15 * 60 * 1000,
+    });
+    if (!rl.allowed) {
+      return rateLimitExceededResponse(rl.retryAfterSec);
+    }
+
     let body: Record<string, unknown>;
     try {
       const parsed = await request.json();
@@ -107,6 +120,39 @@ export async function POST(request: NextRequest) {
     }
 
     const supabase = createAdminClient();
+
+    const streetAddress = String(body.address || body.street_address || '').trim();
+    const areaName = String(body.area || '').trim();
+    const stateName = String(body.state || '').trim();
+    const bedsNum = Number(body.bedrooms || 1);
+
+    // Duplicate listing check (same state + area + street address + bedrooms)
+    if (streetAddress && areaName && stateName) {
+      try {
+        const { data: existingList } = await supabase
+          .from('properties')
+          .select('id, title, slug, status')
+          .ilike('state', stateName)
+          .ilike('area', areaName)
+          .ilike('street_address', streetAddress)
+          .eq('bedrooms', bedsNum)
+          .neq('status', 'unpublished')
+          .limit(1);
+
+        if (existingList && existingList.length > 0) {
+          return NextResponse.json(
+            {
+              success: false,
+              duplicate: true,
+              error: `A listing at "${streetAddress}, ${areaName}" with ${bedsNum} bedroom(s) already exists (${existingList[0].title}). Duplicate listings are not permitted.`,
+            },
+            { status: 409 }
+          );
+        }
+      } catch {
+        // Proceed cleanly if Supabase is offline
+      }
+    }
 
     // Default owner profile (system landlord) if unauthenticated
     const defaultOwnerId = 'a0000000-0000-0000-0000-000000000002';

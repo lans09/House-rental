@@ -145,11 +145,11 @@ function RegisterContent() {
   };
 
   return (
-    <div className="container-x py-10 sm:py-16 lg:py-20">
-      <div className="grid items-start gap-12 lg:grid-cols-[0.92fr_1.08fr] lg:gap-20">
-        {/* Left Editorial Column */}
-        <div className="lg:sticky lg:top-28 space-y-8">
-          <div>
+    <div className="container-x py-6 sm:py-16 lg:py-20">
+      <div className="grid items-start gap-8 lg:grid-cols-[0.92fr_1.08fr] lg:gap-20">
+        {/* Left Editorial Column (Below signup form on mobile) */}
+        <div className="order-2 lg:order-1 lg:sticky lg:top-28 space-y-6 lg:space-y-8">
+          <div className="hidden lg:block">
             <p className="text-[13px] font-medium text-ink-600">
               Enugu · Onitsha · Awka · Owerri · Aba · Asaba
             </p>
@@ -188,8 +188,8 @@ function RegisterContent() {
             <div className="absolute inset-0 bg-gradient-to-t from-ink/80 via-ink/15 to-transparent" />
             <div className="absolute bottom-4 left-5 right-5 flex items-end justify-between text-white">
               <div>
-                <p className="text-[12px] text-white/75">GRA, Onitsha · Anambra</p>
-                <p className="font-serif text-xl">5-bedroom detached house</p>
+                <p className="text-[12px] text-white/75">New Owerri · Imo</p>
+                <p className="font-serif text-xl">4-bedroom serviced duplex</p>
               </div>
               <p className="text-[12px] font-medium text-amber-300">
                 Mandate confirmed
@@ -213,26 +213,36 @@ function RegisterContent() {
           </dl>
         </div>
 
-        {/* Right Form Card */}
-        <div className="rounded-[28px] bg-white border border-ink/10 p-6 sm:p-10 lg:p-12 shadow-[0_20px_50px_-28px_rgba(22,20,15,0.16)]">
+        {/* Right Form Card (First above fold on mobile) */}
+        <div className="order-1 lg:order-2 rounded-[24px] sm:rounded-[28px] bg-white border border-ink/10 p-5 sm:p-10 lg:p-12 shadow-[0_20px_50px_-28px_rgba(22,20,15,0.16)]">
+          {/* Compact Mobile Header */}
+          <div className="mb-4 lg:hidden">
+            <p className="text-[11px] font-mono uppercase tracking-wider text-forest-700 font-semibold">
+              Create Free Account
+            </p>
+            <h1 className="mt-0.5 font-serif text-[26px] leading-[1.12] text-ink">
+              A direct line to the <span className="italic underline decoration-amber-400 decoration-2 underline-offset-4">owner’s door.</span>
+            </h1>
+          </div>
+
           {/* Clean Two-Way Switcher */}
-          <div className="border-b border-ink/10 pb-6">
+          <div className="border-b border-ink/10 pb-5 sm:pb-6">
             <p className="text-[12px] font-mono uppercase tracking-wider text-ink-600">
               Account type
             </p>
-            <div className="mt-3 grid grid-cols-2 gap-3">
+            <div className="mt-3 grid grid-cols-2 gap-2.5 sm:gap-3">
               <button
                 type="button"
                 onClick={() => setAudience('seeker')}
-                className={`rounded-2xl border p-4 text-left transition-all cursor-pointer ${
+                className={`rounded-2xl border p-3.5 sm:p-4 text-left transition-all cursor-pointer ${
                   audience === 'seeker'
                     ? 'border-ink bg-ink text-white'
                     : 'border-ink/12 bg-paper hover:bg-paper-100 text-ink'
                 }`}
               >
-                <p className="font-serif text-lg leading-snug">Looking for a home</p>
+                <p className="font-serif text-[15px] sm:text-lg leading-snug">Looking for a home</p>
                 <p
-                  className={`mt-1 text-[12px] leading-normal ${
+                  className={`mt-1 text-[11px] sm:text-[12px] leading-normal ${
                     audience === 'seeker' ? 'text-white/75' : 'text-ink-600'
                   }`}
                 >
@@ -243,15 +253,15 @@ function RegisterContent() {
               <button
                 type="button"
                 onClick={() => setAudience('owner')}
-                className={`rounded-2xl border p-4 text-left transition-all cursor-pointer ${
+                className={`rounded-2xl border p-3.5 sm:p-4 text-left transition-all cursor-pointer ${
                   audience === 'owner'
                     ? 'border-ink bg-ink text-white'
                     : 'border-ink/12 bg-paper hover:bg-paper-100 text-ink'
                 }`}
               >
-                <p className="font-serif text-lg leading-snug">Landlord or agent</p>
+                <p className="font-serif text-[15px] sm:text-lg leading-snug">Landlord or agent</p>
                 <p
-                  className={`mt-1 text-[12px] leading-normal ${
+                  className={`mt-1 text-[11px] sm:text-[12px] leading-normal ${
                     audience === 'owner' ? 'text-white/75' : 'text-ink-600'
                   }`}
                 >
@@ -261,7 +271,7 @@ function RegisterContent() {
             </div>
           </div>
 
-          <form onSubmit={handleSubmit} className="mt-7 space-y-5">
+          <form onSubmit={handleSubmit} className="mt-6 sm:mt-7 space-y-4 sm:space-y-5">
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
               <div>
                 <label className="block text-[13px] font-semibold text-ink mb-1.5">
@@ -273,7 +283,7 @@ function RegisterContent() {
                   value={firstName}
                   onChange={(e) => setFirstName(e.target.value)}
                   placeholder="Obinna"
-                  className="w-full px-4 py-3 bg-paper border border-ink/12 rounded-xl text-[15px] text-ink focus:outline-none focus:border-ink placeholder:text-ink-600/45"
+                  className="w-full px-4 py-3 bg-paper border border-ink/12 rounded-xl text-base sm:text-[15px] text-ink focus:outline-none focus:border-ink placeholder:text-ink-600/45"
                 />
               </div>
 
@@ -287,7 +297,7 @@ function RegisterContent() {
                   value={lastName}
                   onChange={(e) => setLastName(e.target.value)}
                   placeholder="Eze"
-                  className="w-full px-4 py-3 bg-paper border border-ink/12 rounded-xl text-[15px] text-ink focus:outline-none focus:border-ink placeholder:text-ink-600/45"
+                  className="w-full px-4 py-3 bg-paper border border-ink/12 rounded-xl text-base sm:text-[15px] text-ink focus:outline-none focus:border-ink placeholder:text-ink-600/45"
                 />
               </div>
             </div>
@@ -303,7 +313,7 @@ function RegisterContent() {
                   value={email}
                   onChange={(e) => setEmail(e.target.value)}
                   placeholder="obinna@example.com"
-                  className="w-full px-4 py-3 bg-paper border border-ink/12 rounded-xl text-[15px] text-ink focus:outline-none focus:border-ink placeholder:text-ink-600/45"
+                  className="w-full px-4 py-3 bg-paper border border-ink/12 rounded-xl text-base sm:text-[15px] text-ink focus:outline-none focus:border-ink placeholder:text-ink-600/45"
                 />
               </div>
 
@@ -316,8 +326,8 @@ function RegisterContent() {
                   required
                   value={phone}
                   onChange={(e) => setPhone(e.target.value)}
-                  placeholder="0803 000 0000"
-                  className="w-full px-4 py-3 bg-paper border border-ink/12 rounded-xl text-[15px] text-ink focus:outline-none focus:border-ink placeholder:text-ink-600/45"
+                  placeholder="e.g. 0803 123 4567"
+                  className="w-full px-4 py-3 bg-paper border border-ink/12 rounded-xl text-base sm:text-[15px] text-ink focus:outline-none focus:border-ink placeholder:text-ink-600/45"
                 />
               </div>
             </div>
@@ -330,7 +340,7 @@ function RegisterContent() {
                 <select
                   value={city}
                   onChange={(e) => setCity(e.target.value)}
-                  className="w-full px-4 py-3 bg-paper border border-ink/12 rounded-xl text-[15px] text-ink focus:outline-none focus:border-ink"
+                  className="w-full px-4 py-3 bg-paper border border-ink/12 rounded-xl text-base sm:text-[15px] text-ink focus:outline-none focus:border-ink"
                 >
                   {CITIES.map((c) => (
                     <option key={c} value={c}>
@@ -351,7 +361,7 @@ function RegisterContent() {
                   value={password}
                   onChange={(e) => setPassword(e.target.value)}
                   placeholder="At least 6 characters"
-                  className="w-full px-4 py-3 bg-paper border border-ink/12 rounded-xl text-[15px] text-ink focus:outline-none focus:border-ink placeholder:text-ink-600/45"
+                  className="w-full px-4 py-3 bg-paper border border-ink/12 rounded-xl text-base sm:text-[15px] text-ink focus:outline-none focus:border-ink placeholder:text-ink-600/45"
                 />
               </div>
             </div>

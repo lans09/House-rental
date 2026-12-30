@@ -18,9 +18,10 @@ import {
 import { useAuth } from '@/context/AuthContext';
 import { DocumentViewerModal } from '@/components/DocumentViewerModal';
 import { AmbientAlertPill } from '@/components/AmbientAlertPill';
+import { AdminAnalyticsPanel } from '@/components/AdminAnalyticsPanel';
 import { memberAllowsEmailCategory, pushInAppNotification } from '@/lib/notifications';
 
-type DeskSection = 'overview' | 'properties' | 'members' | 'viewings' | 'support';
+type DeskSection = 'overview' | 'properties' | 'members' | 'viewings' | 'support' | 'analytics';
 
 const SAMPLE_IMAGES = [
   '/images/enugu-flagship-mansion.jpg',
@@ -691,53 +692,55 @@ function AdminDeskContent() {
   if (!serverAdminChecked) {
     return (
       <div className="bg-paper min-h-[75vh] flex items-center justify-center text-xs font-mono uppercase tracking-widest text-ink-600">
-        Verifying compliance credentials...
+        Checking admin session…
       </div>
     );
   }
 
   if (!user || user.role !== 'admin' || !serverAdminAuthed) {
     return (
-      <div className="bg-paper min-h-[85vh] flex items-center justify-center px-4 py-16 text-ink">
-        <div className="max-w-md w-full rounded-[28px] bg-white border border-ink/10 p-8 sm:p-10 shadow-[0_20px_50px_-28px_rgba(22,20,15,0.16)] space-y-6">
+      <div className="bg-paper min-h-[85vh] flex items-center justify-center px-4 py-12 sm:py-16 text-ink">
+        <div className="max-w-md w-full rounded-[28px] bg-white border border-ink/10 p-7 sm:p-10 shadow-[0_20px_50px_-28px_rgba(22,20,15,0.16)] space-y-6">
           <div className="space-y-2 border-b border-ink/10 pb-5">
-            <span className="inline-block font-mono text-[11px] uppercase tracking-[0.18em] text-forest-700 font-semibold">
-              Restricted Compliance Desk
+            <span className="inline-block font-mono text-[11px] uppercase tracking-[0.16em] text-forest-800 font-semibold">
+              Admin Access
             </span>
-            <h1 className="font-serif text-3xl text-ink tracking-tight">
-              Admin verification required
+            <h1 className="font-serif text-3xl sm:text-4xl leading-[1.08] tracking-[-0.02em] text-ink">
+              Admin Sign In.
             </h1>
-            <p className="text-[13px] text-ink-600 leading-relaxed">
-              This desk is restricted to authorized MyRentNest compliance officers. Standard landlord and seeker accounts cannot access administrative approvals.
+            <p className="text-[13.5px] text-ink-600 leading-relaxed">
+              Sign in with your MyRentNest admin credentials to manage listings, verifications, and support tickets.
             </p>
           </div>
 
           <form onSubmit={handleAdminAuthSubmit} className="space-y-4">
             <div>
               <label className="block text-[13px] font-semibold text-ink mb-1.5">
-                Officer email
+                Admin email
               </label>
               <input
                 type="email"
                 required
+                autoComplete="email"
                 value={adminLoginEmail}
                 onChange={(e) => setAdminLoginEmail(e.target.value)}
                 placeholder="admin@myrentnest.com"
-                className="w-full px-4 py-3 bg-paper border border-ink/12 rounded-xl text-[15px] text-ink focus:outline-none focus:border-ink"
+                className="w-full px-4 py-3 bg-paper border border-ink/12 rounded-xl text-base sm:text-[15px] text-ink focus:outline-none focus:border-ink"
               />
             </div>
 
             <div>
               <label className="block text-[13px] font-semibold text-ink mb-1.5">
-                Compliance passcode
+                Password
               </label>
               <input
                 type="password"
                 required
+                autoComplete="current-password"
                 value={adminLoginPasscode}
                 onChange={(e) => setAdminLoginPasscode(e.target.value)}
                 placeholder="Enter admin password"
-                className="w-full px-4 py-3 bg-paper border border-ink/12 rounded-xl text-[15px] text-ink focus:outline-none focus:border-ink"
+                className="w-full px-4 py-3 bg-paper border border-ink/12 rounded-xl text-base sm:text-[15px] text-ink focus:outline-none focus:border-ink"
               />
             </div>
 
@@ -752,7 +755,7 @@ function AdminDeskContent() {
               disabled={adminLoggingIn}
               className="w-full rounded-full bg-ink px-6 py-3.5 text-[14px] font-semibold text-white hover:bg-forest-900 disabled:opacity-50 transition-colors cursor-pointer"
             >
-              {adminLoggingIn ? 'Verifying officer...' : 'Unlock Compliance Desk →'}
+              {adminLoggingIn ? 'Signing in…' : 'Sign in to Admin Desk →'}
             </button>
           </form>
 
@@ -761,7 +764,7 @@ function AdminDeskContent() {
               href="/properties"
               className="text-[13px] font-medium text-ink-600 hover:text-ink underline"
             >
-              ← Return to verified rentals catalogue
+              ← Return to verified rentals
             </Link>
           </div>
         </div>
@@ -785,14 +788,12 @@ function AdminDeskContent() {
           </div>
 
           <div className="flex flex-wrap items-center gap-3">
-            <a
-              href="/api/notifications/email/preview?type=listing_submitted"
-              target="_blank"
-              rel="noopener noreferrer"
+            <Link
+              href="/admin/emails"
               className="rounded-full border border-ink/15 bg-white px-5 py-2.5 text-[14px] font-semibold text-ink transition-colors hover:bg-paper-100"
             >
               Email templates
-            </a>
+            </Link>
             <Link
               href="/list-property"
               className="rounded-full border border-ink/15 bg-white px-5 py-2.5 text-[14px] font-semibold text-ink transition-colors hover:bg-paper-100"
@@ -833,6 +834,11 @@ function AdminDeskContent() {
               id: 'support' as DeskSection,
               label: 'Support',
               count: openSupportTicketsCount,
+            },
+            {
+              id: 'analytics' as DeskSection,
+              label: 'Analytics',
+              count: null,
             },
           ].map((tab) => {
             const active = section === tab.id;
@@ -1526,6 +1532,18 @@ function AdminDeskContent() {
       )}
 
       {/* ───────────── 05. SUPPORT TICKETS & REPLIES ───────────── */}
+      {section === 'analytics' && (
+        <section className="container-x pt-8">
+          <AdminAnalyticsPanel
+            catalogue={catalogue}
+            members={members}
+            viewings={viewings}
+            supportTickets={supportTickets}
+            adminEmail={user?.email || 'admin@myrentnest.com'}
+          />
+        </section>
+      )}
+
       {section === 'support' && (
         <section className="container-x space-y-6">
           <div className="flex flex-wrap items-center justify-between gap-4">

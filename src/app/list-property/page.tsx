@@ -106,7 +106,9 @@ export default function ListPropertyPage() {
   const [ownerEmail, setOwnerEmail] = useState('');
   const [ownerCapacity, setOwnerCapacity] = useState('Direct Property Owner');
   const [ownerPhone, setOwnerPhone] = useState('');
+  const [ownerNin, setOwnerNin] = useState('');
   const [pledgeSigned, setPledgeSigned] = useState(false);
+  const [submitError, setSubmitError] = useState<string | null>(null);
   const [uploadedDocs, setUploadedDocs] = useState<UploadedFileRecord[]>([]);
   const [previewFile, setPreviewFile] = useState<UploadedFileRecord | null>(null);
   const [draftRestored, setDraftRestored] = useState(false);
@@ -232,9 +234,45 @@ export default function ListPropertyPage() {
 
   const handleListingSubmit = (e: React.FormEvent) => {
     e.preventDefault();
+    setSubmitError(null);
+
+    if (uploadedPhotos.length < 3) {
+      setSubmitError(
+        `Please upload at least 3 clear photos of the property before submitting (${uploadedPhotos.length}/3 uploaded).`
+      );
+      return;
+    }
+
+    const cleanedNin = ownerNin.replace(/\D/g, '');
+    if (cleanedNin.length !== 11) {
+      setSubmitError(
+        'Please enter a valid 11-digit National Identification Number (NIN) for lister identity verification.'
+      );
+      return;
+    }
+
+    if (uploadedDocs.length < 1) {
+      setSubmitError(
+        'Please attach at least 1 Mandate or Ownership Verification document before submitting.'
+      );
+      return;
+    }
+
+    const duplicate = HouseOneStore.findDuplicateCatalogueItem({
+      state: stateLoc,
+      area,
+      address,
+      bedrooms: Number(bedrooms) || 1,
+    });
+    if (duplicate) {
+      setSubmitError(
+        `Duplicate listing detected: "${duplicate.title}" is already listed at ${duplicate.address}, ${duplicate.area}. Duplicate listings are not permitted.`
+      );
+      return;
+    }
 
     if (!pledgeSigned) {
-      alert('You must accept the MyRentNest ₦0 Inspection Fee Policy to submit this rental.');
+      setSubmitError('You must accept the MyRentNest ₦0 Inspection Fee Policy to submit this rental.');
       return;
     }
 
@@ -299,6 +337,7 @@ export default function ListPropertyPage() {
       ownerName: ownerName.trim() || (user ? `${user.firstName} ${user.lastName}`.trim() : 'Direct Property Owner'),
       ownerEmail: ownerEmail.trim().toLowerCase() || user?.email || undefined,
       ownerCapacity: ownerCapacity.trim() || 'Direct Property Owner',
+      ownerNin: cleanedNin,
       ownerPhone: ownerPhone.trim() || user?.phone || '+234 803 000 0000',
       status: 'pending',
       featured: false,
@@ -384,15 +423,15 @@ export default function ListPropertyPage() {
       <header className="border-b border-ink/10 bg-white">
         <div className="max-w-6xl mx-auto px-4 sm:px-6 lg:px-8 py-8 sm:py-10">
           <div className="flex flex-col md:flex-row md:items-end justify-between gap-6">
-            <div className="space-y-2 max-w-2xl">
-              <span className="text-xs font-semibold uppercase tracking-wider text-forest-800">
-                Direct Mandate · Residential Tenancies
+            <div className="space-y-3 max-w-2xl">
+              <span className="text-xs font-semibold uppercase tracking-[0.12em] text-forest-800">
+                Direct Owner Listing · ₦0 Fee
               </span>
-              <h1 className="text-3xl sm:text-4xl font-bold text-ink tracking-tight">
-                Rental Mandate Schedule
+              <h1 className="font-serif text-4xl sm:text-5xl leading-[1.06] tracking-[-0.02em] text-ink">
+                List a Verified Property.
               </h1>
-              <p className="text-sm text-ink-600 leading-relaxed">
-                Submit an individual home for physical inspection and rate locking. MyRentNest publishes verified rentals with direct landlord mandates and zero inspection fees.
+              <p className="text-sm sm:text-[15px] text-ink-600 leading-relaxed">
+                Submit your property for document review and upfront pricing. MyRentNest publishes verified rentals with direct owner rates and zero inspection fees.
               </p>
             </div>
 
@@ -406,7 +445,7 @@ export default function ListPropertyPage() {
                     : 'border-transparent text-ink-600 hover:text-ink'
                   }`}
               >
-                Draft Mandate
+                New Listing
               </button>
               <button
                 type="button"
@@ -449,7 +488,7 @@ export default function ListPropertyPage() {
           <div className="mb-10 bg-forest-900 text-white p-6 rounded-2xl flex flex-col sm:flex-row sm:items-center justify-between gap-4">
             <div className="space-y-1">
               <span className="text-xs font-semibold uppercase tracking-wider text-amber-300">
-                Mandate Lodged with Compliance Desk
+                Property Submitted for Review
               </span>
               <p className="text-sm font-medium">{submittedNotice}</p>
             </div>
@@ -478,12 +517,12 @@ export default function ListPropertyPage() {
             <form onSubmit={handleListingSubmit} className="lg:col-span-8 space-y-14">
               {/* SECTION 01: PROPERTY & LOCATION */}
               <section className="space-y-6">
-                <div className="border-b border-ink/10 pb-3">
-                  <span className="inline-block text-[11px] font-bold uppercase tracking-wider text-forest-800 bg-forest-50 px-2.5 py-0.5 rounded border border-forest-200/50">
-                    Section 01
+                <div className="border-b border-ink/10 pb-4">
+                  <span className="font-mono text-xs font-semibold uppercase tracking-[0.14em] text-forest-800">
+                    01 — Basics
                   </span>
-                  <h2 className="text-xl sm:text-2xl font-bold text-ink tracking-tight mt-1">
-                    Property Classification &amp; Location
+                  <h2 className="font-serif text-2xl sm:text-3xl leading-[1.12] tracking-[-0.02em] text-ink mt-1.5">
+                    Property &amp; Location
                   </h2>
                 </div>
 
@@ -617,19 +656,19 @@ export default function ListPropertyPage() {
               {/* SECTION 02: NIGERIAN INFRASTRUCTURE & ESSENTIAL UTILITIES */}
               <section className="space-y-6">
                 <div className="border-b border-ink/10 pb-3">
-                  <div className="flex items-center gap-2">
-                    <span className="inline-block text-[11px] font-bold uppercase tracking-wider text-forest-800 bg-forest-50 px-2.5 py-0.5 rounded border border-forest-200/50">
-                      Section 02
+                  <div className="flex flex-wrap items-center gap-2.5">
+                    <span className="font-mono text-xs font-semibold uppercase tracking-[0.14em] text-forest-800">
+                      02 — Utilities
                     </span>
-                    <span className="text-[11px] font-medium text-ink-600 bg-paper-100 px-2 py-0.5 rounded border border-ink/10">
-                      Optional · Can be verified on site
+                    <span className="text-[11px] font-medium text-ink-600">
+                      · Optional (can be confirmed during viewing)
                     </span>
                   </div>
-                  <h2 className="text-xl sm:text-2xl font-bold text-ink tracking-tight mt-1">
-                    Essential Utilities &amp; Infrastructure
+                  <h2 className="font-serif text-2xl sm:text-3xl leading-[1.12] tracking-[-0.02em] text-ink mt-1.5">
+                    Power, Water &amp; Road Access
                   </h2>
-                  <p className="text-xs text-ink-600 mt-1">
-                    Light, water, and road accessibility. Declare known on-site provisions or leave blank for physical inspection.
+                  <p className="text-sm text-ink-600 mt-1.5 leading-relaxed">
+                    Share what is available on site today, or leave blank for renters to confirm in person.
                   </p>
                 </div>
 
@@ -776,15 +815,15 @@ export default function ListPropertyPage() {
 
               {/* SECTION 03: ANNUAL RENT & STATUTORY CHARGES */}
               <section className="space-y-6">
-                <div className="border-b border-ink/10 pb-3">
-                  <span className="inline-block text-[11px] font-bold uppercase tracking-wider text-forest-800 bg-forest-50 px-2.5 py-0.5 rounded border border-forest-200/50">
-                    Section 03
+                <div className="border-b border-ink/10 pb-4">
+                  <span className="font-mono text-xs font-semibold uppercase tracking-[0.14em] text-forest-800">
+                    03 — Pricing
                   </span>
-                  <h2 className="text-xl sm:text-2xl font-bold text-ink tracking-tight mt-1">
-                    Annual Rent, Service Charge &amp; Legal Fee
+                  <h2 className="font-serif text-2xl sm:text-3xl leading-[1.12] tracking-[-0.02em] text-ink mt-1.5">
+                    Pricing &amp; Move-In Breakdown
                   </h2>
-                  <p className="text-xs text-ink-600 mt-1">
-                    State the direct annual rent plus any applicable estate service charge, caution deposit, and legal agreement fee so seekers see the true move-in cost upfront.
+                  <p className="text-sm text-ink-600 mt-1.5 leading-relaxed">
+                    Enter your annual rent plus any service charge, refundable caution deposit, and legal fee so renters see the exact Year-1 move-in total upfront.
                   </p>
                 </div>
 
@@ -871,12 +910,12 @@ export default function ListPropertyPage() {
 
               {/* SECTION 04: PHOTOGRAPHY & SPECIFICATIONS */}
               <section className="space-y-6">
-                <div className="border-b border-ink/10 pb-3">
-                  <span className="inline-block text-[11px] font-bold uppercase tracking-wider text-forest-800 bg-forest-50 px-2.5 py-0.5 rounded border border-forest-200/50">
-                    Section 04
+                <div className="border-b border-ink/10 pb-4">
+                  <span className="font-mono text-xs font-semibold uppercase tracking-[0.14em] text-forest-800">
+                    04 — Media
                   </span>
-                  <h2 className="text-xl sm:text-2xl font-bold text-ink tracking-tight mt-1">
-                    Photographic Records &amp; Room Specifications
+                  <h2 className="font-serif text-2xl sm:text-3xl leading-[1.12] tracking-[-0.02em] text-ink mt-1.5">
+                    Photos &amp; Room Details
                   </h2>
                 </div>
 
@@ -941,6 +980,7 @@ export default function ListPropertyPage() {
                       photos={uploadedPhotos}
                       onChange={setUploadedPhotos}
                       maxPhotos={10}
+                      minPhotos={3}
                     />
                   </div>
                 </div>
@@ -948,15 +988,15 @@ export default function ListPropertyPage() {
 
               {/* SECTION 05: MANDATE PAPERS & LEGAL VAULT */}
               <section className="space-y-6">
-                <div className="border-b border-ink/10 pb-3">
-                  <span className="inline-block text-[11px] font-bold uppercase tracking-wider text-forest-800 bg-forest-50 px-2.5 py-0.5 rounded border border-forest-200/50">
-                    Section 05
+                <div className="border-b border-ink/10 pb-4">
+                  <span className="font-mono text-xs font-semibold uppercase tracking-[0.14em] text-forest-800">
+                    05 — Verification
                   </span>
-                  <h2 className="text-xl sm:text-2xl font-bold text-ink tracking-tight mt-1">
-                    Landlord Mandate &amp; Verification Papers
+                  <h2 className="font-serif text-2xl sm:text-3xl leading-[1.12] tracking-[-0.02em] text-ink mt-1.5">
+                    Owner Contact &amp; Verification
                   </h2>
-                  <p className="text-xs text-ink-600 mt-1">
-                    No NIN or corporate filing required. Property deeds or signed landlord mandate letters are optional at initial submission and can be provided during the physical audit.
+                  <p className="text-sm text-ink-600 mt-1.5 leading-relaxed">
+                    A valid 11-digit National Identification Number (NIN) and at least one Mandate or Ownership Verification document are required for every listing. Your NIN is kept strictly confidential and used solely for lister identity verification under NDPA.
                   </p>
                 </div>
 
@@ -1018,6 +1058,26 @@ export default function ListPropertyPage() {
                         <option value="Family Caretaker / Representative">Family Caretaker / Representative</option>
                       </select>
                     </div>
+
+                    <div className="sm:col-span-2">
+                      <label className="block text-sm font-semibold text-ink-800 mb-1.5">
+                        National Identification Number (NIN){' '}
+                        <span className="text-forest-800 font-medium">(required · 11 digits)</span>
+                      </label>
+                      <input
+                        type="text"
+                        inputMode="numeric"
+                        maxLength={11}
+                        required
+                        value={ownerNin}
+                        onChange={(e) => setOwnerNin(e.target.value.replace(/\D/g, '').slice(0, 11))}
+                        placeholder="Enter 11-digit NIN (e.g. 12345678901)"
+                        className="w-full px-4 py-3 bg-white border border-ink/15 text-base sm:text-sm font-mono tracking-wider text-ink rounded-lg focus:outline-none focus:border-ink shadow-sm"
+                      />
+                      <p className="mt-1 text-xs text-ink-600">
+                        Never displayed publicly — verified privately by our compliance desk to protect seekers from impersonation.
+                      </p>
+                    </div>
                   </div>
 
                   {/* Document Uploader */}
@@ -1026,6 +1086,7 @@ export default function ListPropertyPage() {
                       files={uploadedDocs}
                       onChange={setUploadedDocs}
                       onPreviewFile={setPreviewFile}
+                      required
                     />
                   </div>
 
@@ -1050,12 +1111,20 @@ export default function ListPropertyPage() {
                     </label>
                   </div>
 
-                  <div className="pt-6 border-t border-ink/10">
+                  <div className="pt-6 border-t border-ink/10 space-y-4">
+                    {submitError && (
+                      <div
+                        role="alert"
+                        className="rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-[13.5px] font-medium text-red-900"
+                      >
+                        {submitError}
+                      </div>
+                    )}
                     <button
                       type="submit"
                       className="w-full sm:w-auto px-10 py-4 bg-forest-800 hover:bg-ink text-white rounded-xl text-base font-bold shadow-md hover:shadow-xl transition-all cursor-pointer flex items-center justify-center gap-2 group border border-forest-900"
                     >
-                      <span>Submit Rental Dossier to Compliance Desk</span>
+                      <span>Submit Property for Review</span>
                       <span className="transition-transform group-hover:translate-x-1">→</span>
                     </button>
                     <p className="text-xs text-ink-600 mt-2">
@@ -1069,12 +1138,12 @@ export default function ListPropertyPage() {
             {/* Desktop Sticky Summary Column */}
             <aside className="hidden lg:block lg:col-span-4 sticky top-28 space-y-6">
               <div className="bg-white border border-ink/15 rounded-2xl p-6 shadow-sm space-y-5">
-                <div className="border-b border-ink/10 pb-3">
-                  <span className="text-[11px] font-semibold uppercase tracking-wider text-forest-800 block">
-                    Prospectus Summary
+                <div className="border-b border-ink/10 pb-3.5">
+                  <span className="text-[11px] font-semibold uppercase tracking-[0.12em] text-forest-800 block">
+                    Live Preview
                   </span>
-                  <h3 className="text-lg font-bold text-ink mt-0.5 tracking-tight">
-                    Live Rental Calculation
+                  <h3 className="font-serif text-xl sm:text-2xl tracking-[-0.02em] text-ink mt-1">
+                    Move-In Summary
                   </h3>
                 </div>
 
@@ -1186,20 +1255,20 @@ export default function ListPropertyPage() {
             <div className="bg-white border border-ink/15 rounded-2xl p-6 sm:p-8 space-y-6">
               <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 border-b border-ink/10 pb-5">
                 <div>
-                  <span className="text-[11px] font-semibold uppercase tracking-wider text-forest-800 block">
-                    Portfolio Ledger
+                  <span className="text-[11px] font-semibold uppercase tracking-[0.12em] text-forest-800 block">
+                    Your Portfolio
                   </span>
-                  <h2 className="text-2xl font-bold text-ink tracking-tight mt-0.5">
-                    Your Registered Rentals ({mySubmissions.length})
+                  <h2 className="font-serif text-3xl sm:text-4xl tracking-[-0.02em] text-ink mt-1">
+                    Your Submitted Listings ({mySubmissions.length})
                   </h2>
                 </div>
 
                 <button
                   type="button"
                   onClick={() => setActiveTab('form')}
-                  className="px-5 py-2.5 rounded-lg bg-ink text-white text-xs font-semibold hover:bg-forest-900 transition-colors cursor-pointer shrink-0"
+                  className="px-5 py-2.5 rounded-full bg-ink text-white text-xs font-semibold hover:bg-forest-900 transition-colors cursor-pointer shrink-0"
                 >
-                  + Lodge New Rental
+                  + List Another Property
                 </button>
               </div>
 
@@ -1340,12 +1409,37 @@ export default function ListPropertyPage() {
                         </td>
 
                         <td className="py-4 px-4 text-right text-xs">
-                          <Link
-                            href={`/properties/${item.slug}`}
-                            className="text-xs font-semibold text-ink underline decoration-amber-400 underline-offset-4 hover:decoration-ink"
-                          >
-                            Inspect →
-                          </Link>
+                          <div className="flex items-center justify-end gap-3">
+                            {item.status === 'published' ? (
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  HouseOneStore.updatePropertyStatus(item.id, 'unpublished');
+                                  setCatalogue(HouseOneStore.getCatalogue());
+                                }}
+                                className="px-2.5 py-1 rounded-md border border-ink/15 text-[11px] font-semibold text-ink hover:bg-paper transition-colors cursor-pointer"
+                              >
+                                Mark Rented
+                              </button>
+                            ) : item.status === 'unpublished' ? (
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  HouseOneStore.updatePropertyStatus(item.id, 'published');
+                                  setCatalogue(HouseOneStore.getCatalogue());
+                                }}
+                                className="px-2.5 py-1 rounded-md bg-forest-800 text-[11px] font-semibold text-white hover:bg-forest-900 transition-colors cursor-pointer"
+                              >
+                                Re-list
+                              </button>
+                            ) : null}
+                            <Link
+                              href={`/properties/${item.slug}`}
+                              className="text-xs font-semibold text-ink underline decoration-amber-400 underline-offset-4 hover:decoration-ink"
+                            >
+                              Inspect →
+                            </Link>
+                          </div>
                         </td>
                       </tr>
                     ))}

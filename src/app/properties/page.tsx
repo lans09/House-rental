@@ -7,6 +7,7 @@ import { PropertyCard } from '@/components/PropertyCard';
 import { UliLine } from '@/components/UliLine';
 import { ALL_PROPERTIES, PropertyDetail } from '@/data/properties';
 import { HouseOneStore } from '@/lib/admin-store';
+import { useAuth } from '@/context/AuthContext';
 
 const CITIES = [
   { label: 'All Cities', state: '', area: '' },
@@ -503,9 +504,16 @@ function PropertiesCatalogueContent() {
             )}
           </div>
 
-          <div className="flex items-center gap-2 text-[12px] font-medium text-forest-700">
-            <span className="inline-block h-2 w-2 rounded-full bg-forest-600"></span>
-            <span>₦0 Viewing Fee Guarantee</span>
+          <div className="flex flex-wrap items-center gap-3">
+            <SaveSearchButton
+              searchQuery={searchQuery}
+              selectedCityLabel={selectedCityLabel}
+              selectedBudget={selectedBudget}
+            />
+            <div className="flex items-center gap-2 text-[12px] font-medium text-forest-700">
+              <span className="inline-block h-2 w-2 rounded-full bg-forest-600"></span>
+              <span>₦0 Viewing Fee Guarantee</span>
+            </div>
           </div>
         </div>
 
@@ -573,6 +581,59 @@ function PropertiesCatalogueContent() {
         </div>
       </div>
     </div>
+  );
+}
+
+function SaveSearchButton({
+  searchQuery,
+  selectedCityLabel,
+  selectedBudget,
+}: {
+  searchQuery: string;
+  selectedCityLabel: string;
+  selectedBudget: string;
+}) {
+  const { user } = useAuth();
+  const [saved, setSaved] = useState(false);
+
+  const handleSave = () => {
+    const labelParts = [
+      searchQuery ? `"${searchQuery}"` : '',
+      selectedCityLabel !== 'All Cities' ? selectedCityLabel : 'All Cities',
+      selectedBudget ? `Budget: ${selectedBudget}` : '',
+    ].filter(Boolean);
+
+    HouseOneStore.addSavedSearch({
+      userEmail: user?.email || 'guest@myrentnest.com',
+      label: labelParts.join(' · ') || 'All Verified Homes',
+      query: searchQuery,
+      state: selectedCityLabel !== 'All Cities' ? selectedCityLabel : '',
+      maxRent: Number(selectedBudget.replace(/\D/g, '')) || 0,
+      minBeds: 0,
+    });
+
+    setSaved(true);
+    HouseOneStore.emitToast({
+      title: 'Search saved',
+      message: 'Find it anytime in your Dashboard → Saved tab.',
+      tone: 'success',
+      href: '/dashboard',
+    });
+    setTimeout(() => setSaved(false), 3000);
+  };
+
+  return (
+    <button
+      type="button"
+      onClick={handleSave}
+      className={`inline-flex items-center gap-1.5 rounded-full border px-3.5 py-1.5 text-[12.5px] font-semibold transition-colors cursor-pointer ${
+        saved
+          ? 'bg-forest-800 border-forest-800 text-white'
+          : 'bg-white border-ink/15 text-ink hover:border-ink'
+      }`}
+    >
+      <span>{saved ? '✓ Search Saved' : 'Save this search'}</span>
+    </button>
   );
 }
 
