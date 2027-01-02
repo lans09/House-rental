@@ -321,18 +321,28 @@ export async function POST(request: NextRequest) {
           email,
           password: tempPassword,
           email_confirm: true,
-          user_metadata: { firstName, lastName, phone, role: 'seeker', city, emailVerified: false },
+          user_metadata: {
+            first_name: firstName,
+            last_name: lastName,
+            firstName,
+            lastName,
+            phone,
+            role: 'seeker',
+            city,
+            emailVerified: false,
+          },
         });
         if (createdUser?.user?.id) {
           userId = createdUser.user.id;
           await supabaseAdmin.from('profiles').upsert({
             id: createdUser.user.id,
-            full_name: `${firstName} ${lastName}`.trim(),
+            first_name: firstName,
+            last_name: lastName,
             email,
             phone,
             role: 'seeker',
-            state: city,
             account_status: 'active',
+            is_email_verified: false,
           });
         }
       } catch {
@@ -420,11 +430,15 @@ export async function POST(request: NextRequest) {
             password,
             email_confirm: true,
             user_metadata: {
+              first_name: firstName,
+              last_name: lastName,
               firstName,
               lastName,
               phone,
-              role: appRole,
+              role: dbRole,
+              appRole,
               listerType,
+              business_name: businessName,
               businessName,
               city,
               emailVerified: false,
@@ -443,12 +457,14 @@ export async function POST(request: NextRequest) {
           userId = createdUser.user.id;
           await supabaseAdmin.from('profiles').upsert({
             id: createdUser.user.id,
-            full_name: `${firstName} ${lastName}`.trim(),
+            first_name: firstName,
+            last_name: lastName,
+            business_name: businessName || null,
             email,
             phone,
             role: dbRole,
-            state: city,
             account_status: 'active',
+            is_email_verified: false,
           });
         }
       } catch (err) {
@@ -514,7 +530,20 @@ export async function POST(request: NextRequest) {
       }
 
       let adminAuthed = false;
-      if (ADMIN_PASSCODE && safeCompareSecret(password, ADMIN_PASSCODE)) {
+      let adminMember = {
+        id: 'mem-1',
+        firstName: 'Admin',
+        lastName: 'Desk',
+        email,
+        phone: '+234 803 100 0001',
+        role: 'admin' as const,
+        businessName: 'MyRentNest Desk',
+        city: 'Enugu',
+        status: 'active' as const,
+        joinedAt: '2026-09-01',
+      };
+
+      if (email === ADMIN_EMAIL && ADMIN_PASSCODE && safeCompareSecret(password, ADMIN_PASSCODE)) {
         adminAuthed = true;
       } else if (supabaseUrl && supabaseAnonKey) {
         const client = createClient(supabaseUrl, supabaseAnonKey);
@@ -525,11 +554,24 @@ export async function POST(request: NextRequest) {
         if (!signInErr && signInData?.user) {
           const { data: profile } = await supabaseAdmin
             .from('profiles')
-            .select('role')
+            .select('first_name, last_name, business_name, phone, role')
             .eq('id', signInData.user.id)
             .maybeSingle();
           if (profile?.role === 'super_admin' || profile?.role === 'moderator' || email === ADMIN_EMAIL) {
             adminAuthed = true;
+            const meta = signInData.user.user_metadata || {};
+            adminMember = {
+              id: signInData.user.id,
+              firstName: profile?.first_name || meta.firstName || 'Admin',
+              lastName: profile?.last_name || meta.lastName || 'Desk',
+              email,
+              phone: profile?.phone || meta.phone || '+234 803 100 0001',
+              role: 'admin' as const,
+              businessName: profile?.business_name || 'MyRentNest Super Admin',
+              city: meta.city || 'Enugu',
+              status: 'active' as const,
+              joinedAt: signInData.user.created_at?.slice(0, 10) || '2026-09-01',
+            };
           }
         }
       }
@@ -561,21 +603,10 @@ export async function POST(request: NextRequest) {
 
       const response = NextResponse.json({
         success: true,
-        member: {
-          id: 'mem-1',
-          firstName: 'Chukwudi',
-          lastName: 'Nnamani',
-          email: ADMIN_EMAIL,
-          phone: '+234 803 100 0001',
-          role: 'admin',
-          businessName: 'MyRentNest Desk',
-          city: 'Enugu',
-          status: 'active',
-          joinedAt: '2026-09-01',
-        },
+        member: adminMember,
       });
       const isHttps = isRequestFromHttps(request);
-      response.cookies.set(ADMIN_SESSION_COOKIE, createAdminSessionToken(ADMIN_EMAIL), {
+      response.cookies.set(ADMIN_SESSION_COOKIE, createAdminSessionToken(email), {
         httpOnly: true,
         sameSite: 'lax',
         secure: isHttps,
@@ -583,8 +614,8 @@ export async function POST(request: NextRequest) {
         maxAge: 60 * 60 * 12,
       });
       attachUserSessionCookie(response, request, {
-        email: ADMIN_EMAIL,
-        userId: 'mem-1',
+        email,
+        userId: adminMember.id,
         role: 'admin',
       });
       return response;
@@ -617,16 +648,14 @@ export async function POST(request: NextRequest) {
           const meta = signInData.user.user_metadata || {};
           const { data: profile } = await supabaseAdmin
             .from('profiles')
-            .select('full_name, phone, role, state, account_status')
+            .select('first_name, last_name, business_name, phone, role, account_status, is_email_verified')
             .eq('id', signInData.user.id)
             .maybeSingle();
 
-          const fullName = String(profile?.full_name || '').trim();
-          const nameParts = fullName ? fullName.split(' ') : [];
           const resolvedRole =
             profile?.role === 'super_admin' || profile?.role === 'moderator'
               ? 'admin'
-              : profile?.role === 'landlord' || profile?.role === 'agent' || meta.role === 'owner'
+              : profile?.role === 'landlord' || profile?.role === 'agent' || meta.appRole === 'owner' || meta.role === 'owner'
                 ? 'owner'
                 : 'seeker';
 
@@ -635,17 +664,17 @@ export async function POST(request: NextRequest) {
             source: 'supabase',
             member: {
               id: signInData.user.id,
-              firstName: meta.firstName || nameParts[0] || 'Member',
-              lastName: meta.lastName || nameParts.slice(1).join(' ') || '',
+              firstName: profile?.first_name || meta.firstName || meta.first_name || 'Member',
+              lastName: profile?.last_name || meta.lastName || meta.last_name || '',
               email,
               phone: meta.phone || profile?.phone || '',
               role: resolvedRole,
               listerType: meta.listerType,
-              businessName: meta.businessName,
-              city: meta.city || profile?.state || 'Enugu',
+              businessName: profile?.business_name || meta.businessName || meta.business_name,
+              city: meta.city || 'Enugu',
               status: profile?.account_status === 'suspended' ? 'suspended' : 'active',
               joinedAt: signInData.user.created_at?.slice(0, 10) || new Date().toISOString().slice(0, 10),
-              emailVerified: meta.emailVerified !== false,
+              emailVerified: profile?.is_email_verified ?? meta.emailVerified !== false,
             },
           });
           attachUserSessionCookie(response, request, {
@@ -653,6 +682,15 @@ export async function POST(request: NextRequest) {
             userId: signInData.user.id,
             role: resolvedRole,
           });
+          if (resolvedRole === 'admin') {
+            response.cookies.set(ADMIN_SESSION_COOKIE, createAdminSessionToken(email), {
+              httpOnly: true,
+              sameSite: 'lax',
+              secure: isRequestFromHttps(request),
+              path: '/',
+              maxAge: 60 * 60 * 12,
+            });
+          }
           return response;
         }
       }
